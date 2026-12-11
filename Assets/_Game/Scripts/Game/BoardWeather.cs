@@ -145,6 +145,7 @@ namespace ArcaneGambit.Game
                 case CardId.Fog: BuildFog(layer); break;
                 case CardId.Mud: BuildMud(layer); break;
                 case CardId.MoonlessNight: BuildNight(layer); break;
+                case CardId.Downpour: BuildDownpour(layer); break;
                 default: return null;
             }
             return layer;
@@ -192,6 +193,20 @@ namespace ArcaneGambit.Game
                 bool still = FxSettings.ReduceFlashesAndShakes;
                 SetAlpha(bolt, still ? 0f : Keys(p, false, BoltKeys));
                 SetAlpha(flash, still ? 0f : Keys(p, false, FlashKeys));
+            });
+        }
+
+        // The storm's rain sheets without its cloud and bolt, denser and faster, under a grey-blue wash.
+        void BuildDownpour(Layer layer)
+        {
+            var sky = Frame(layer, _sky);
+            Wash(sky, new Color32(58, 66, 74, 52));
+            var far = Rain(sky, "Storm_RainB", 0.9f);
+            var near = Rain(sky, "Storm_RainA", 1f);
+            layer.Animate.Add((t, _) =>
+            {
+                Scroll(far, new Vector2(30f, 45f), 0f, 405f / 2.4f * t);
+                Scroll(near, new Vector2(40f, 61f), 0f, 427f / 1.6f * t);
             });
         }
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ArcaneGambit.Rules;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -23,6 +24,7 @@ namespace ArcaneGambit.Game
         static float PanelX, PanelY, PanelWidth, PanelTop, PanelPadding, HeaderFont, HeaderMargin;
         static float ButtonHeight, ButtonGap, ButtonFont, SoonFont, VersionX, VersionBottom, VersionFont;
         static float HeaderHeight, s_side;
+        static float CardX, CardY, CardScale;
 
         static void ApplyProfile()
         {
@@ -39,10 +41,13 @@ namespace ArcaneGambit.Game
             bool small = s_size == UiSize.Small, large = s_size == UiSize.Large;
 
             BrandX = small ? 64f : large ? 160f : 120f;
-            BrandY = small ? 72f : large ? 126f : 90f;
+            BrandY = small ? 118f : large ? 170f : 150f;
             BrandWidth = small ? 700f : 880f;
-            LogoSize = small ? 230f : 330f;
-            BrandGap = small ? 12f : 18f;
+            LogoSize = small ? 200f : large ? 300f : 280f;
+            BrandGap = small ? 12f : large ? 18f : 14f;
+            CardX = small ? 30f : large ? 48f : 40f;
+            CardY = small ? 26f : large ? 40f : 36f;
+            CardScale = small ? 0.8f : large ? 1.06f : 1f;
             BrandFont = small ? 84f : 112f;
             TaglineFont = small ? 23f : 30f;
             OrnamentWidth = small ? 260f : 320f;
@@ -69,6 +74,9 @@ namespace ArcaneGambit.Game
             s_side = UiProfile.SideInset;
             BrandX = 47f;
             BrandY = 62f;
+            CardX = s_side;
+            CardY = 8f;
+            CardScale = 1f;
             BrandWidth = 390f;
             LogoSize = 92f;
             BrandGap = 8f;
@@ -86,13 +94,13 @@ namespace ArcaneGambit.Game
             HeaderMargin = 2f;
             ButtonHeight = 50f;
             ButtonGap = 8f;
-            // The Playground's fifth button only fits the 390 height with touch-minimum buttons; PanelY moves down
-            // so the four-button panel would keep the design's centre, and BuildMenu centres the fifth around it.
-            if (HasPlayground)
+            // A fifth button only fits the 390 height with touch-minimum buttons.
+            if (ButtonCount >= 5)
             {
                 ButtonHeight = 44f;
                 ButtonGap = 6f;
-                PanelY = 56f;
+                PanelY = 24f;
+                PanelTop = 14f;
             }
             ButtonFont = 21f;
             SoonFont = 13.5f;
@@ -109,14 +117,16 @@ namespace ArcaneGambit.Game
             public Image Hover, Shadow;
             public TextMeshProUGUI Label;
             public Image[] Diamonds;
+            public Graphic[] Accents;
             public UnityAction OnClick;
             public float Y, Lift;
         }
 
         readonly List<MenuButton> _buttons = new List<MenuButton>();
         int _focus = -1;
-        RectTransform _root, _credits;
+        RectTransform _root, _credits, _careerCard;
         OptionsModal _options;
+        CareerModal _career;
 
         void Start()
         {
@@ -127,6 +137,7 @@ namespace ArcaneGambit.Game
             if (opening) GameAudio.PlayMusic(Playlist.Menu, IntroMusicFade);
             else GameAudio.PlayMusic(Playlist.Menu);
             BuildUi();
+            CareerStore.Changed += OnCareerChanged;
             if (opening)
             {
                 // The menu surfaces from the brand intro's graphite.
@@ -163,6 +174,7 @@ namespace ArcaneGambit.Game
             var keyboard = Keyboard.current;
             bool keys = keyboard != null && !SceneTransition.Busy && !intro;
             if (_options != null) _options.Update(keys ? keyboard : null);
+            else if (_career != null) _career.Update(keys ? keyboard : null);
             else if (keys) OnKeys(keyboard);
         }
 
@@ -211,6 +223,7 @@ namespace ArcaneGambit.Game
             var stage = CenteredStage(_root);
             BuildBrand(stage);
             BuildMenu(stage);
+            BuildCareerCard(stage);
 
             var version = Ui.Label(_root, Loc.Format(Debug.isDebugBuild ? "ui.menu.versionDev" : "ui.menu.version",
                     Application.version), VersionX,
@@ -271,12 +284,12 @@ namespace ArcaneGambit.Game
             // A phone leaves the app through the system, so its menu has no Exit and ends on the last button.
             bool exit = !UiProfile.Mobile;
             bool playground = HasPlayground;
-            int buttons = playground ? 5 : 4;
+            int buttons = ButtonCount;
             float headerHeight = HeaderHeight, headerMargin = HeaderMargin;
             float height = PanelTop + headerHeight + headerMargin + ButtonGap + buttons * (ButtonHeight + ButtonGap)
                 + (exit ? DividerHeight + ButtonGap + ButtonHeight : -ButtonGap) + PanelPadding;
-            // The extra button grows the panel both ways, so it stays centred on the brand.
-            float panelY = playground ? PanelY - (ButtonHeight + ButtonGap) * 0.5f : PanelY;
+            // Buttons past the design's four grow the panel both ways, so it stays centred on the brand.
+            float panelY = UiProfile.Mobile ? PanelY : PanelY - (buttons - 4) * (ButtonHeight + ButtonGap) * 0.5f;
             // The panel's shadow is a sibling, so both ride in one layer.
             var layer = Ui.Rect(stage, "Menu", 0f, 0f, StageWidth, StageHeight);
             AddIntroRise(layer, 1.2f, 0.6f);
@@ -290,12 +303,12 @@ namespace ArcaneGambit.Game
             float y = PanelTop + headerHeight + headerMargin + ButtonGap;
             y = AddButton(panel, "ui.menu.singlePlayer", y, () => SceneTransition.Load(GameManager.SceneName));
             y = AddButton(panel, "ui.menu.multiplayer", y, OpenHall);
+            y = AddButton(panel, "ui.menu.deck", y, () => SceneTransition.Load(DeckScene.SceneName));
             y = AddButton(panel, "ui.menu.options", y, OpenOptions);
             y = AddButton(panel, "ui.menu.credits", y, OpenCredits);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
             if (playground)
-                y = AddButton(panel, "ui.menu.playground", y, () => SceneTransition.Load(Playground.SceneName));
-#endif
+                y = AddButton(panel, "ui.menu.playground", y, () => SceneTransition.Load(Playground.SceneName),
+                    dev: UiProfile.Mobile);
             if (!exit) return;
 
             float center = PanelWidth * 0.5f, line = y + DividerHeight * 0.5f;
@@ -308,20 +321,12 @@ namespace ArcaneGambit.Game
             AddButton(panel, "ui.menu.exit", y, Quit);
         }
 
-        // Development builds and the Editor only.
-        static bool HasPlayground
-        {
-            get
-            {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                return Debug.isDebugBuild;
-#else
-                return false;
-#endif
-            }
-        }
+        static int ButtonCount => HasPlayground ? 6 : 5;
 
-        float AddButton(RectTransform panel, string key, float y, UnityAction onClick)
+        // Development builds and the Editor only: release builds leave the Playground scene out.
+        static bool HasPlayground => Debug.isDebugBuild;
+
+        float AddButton(RectTransform panel, string key, float y, UnityAction onClick, bool dev = false)
         {
             float w = PanelWidth - PanelPadding * 2f, h = ButtonHeight;
             string text = Loc.Get(key);
@@ -343,16 +348,36 @@ namespace ArcaneGambit.Game
             var b = new MenuButton { Root = root, Y = y, OnClick = onClick };
             b.Shadow = Ui.Sliced(root, "Shadow", Ui.Art("Card_Shadow"), -14f, 4f, w + 28f, h + 22f);
             b.Shadow.pixelsPerUnitMultiplier = 60f / 18f;
-            var face = Ui.Sliced(root, "Face", Ui.MenuButton, 0f, 0f, w, h, raycast: true);
+            var face = Ui.Sliced(root, "Face", dev ? Ui.Boxed(Ui.Parchment, new Color(Ui.Rubric.r, Ui.Rubric.g, Ui.Rubric.b,
+                0.6f), 0, 3, 1) : Ui.MenuButton, 0f, 0f, w, h, raycast: true);
+            if (dev) Ui.DashedBox(root, 0.75f, 0.75f, w - 1.5f, h - 1.5f, Ui.Rubric, 1.5f, 4f, 3f);
             b.Hover = Ui.Sliced(root, "Hover", Ui.MenuButtonHover, 0f, 0f, w, h);
             b.Label = Ui.Text(root, text, Ui.TitleFont, ButtonFont, Ui.InkText, 0f, 0f, w, h, TextAlignmentOptions.Center);
             b.Label.characterSpacing = 6f;
             b.Label.textWrappingMode = TextWrappingModes.NoWrap;
             float half = b.Label.GetPreferredValues(text).x * 0.5f + 20f;
+            float right = w * 0.5f + half;
+            if (dev)
+            {
+                // The tag sits at the right end; the label keeps the centre and the right diamond stays clear of it.
+                var tag = Ui.Text(root, Loc.Get("ui.menu.devTag"), Ui.TitleFont, 12f, Ui.Rubric, 0f, 0f, 60f, 21f,
+                    TextAlignmentOptions.Center);
+                tag.characterSpacing = 14f;
+                tag.textWrappingMode = TextWrappingModes.NoWrap;
+                float tagW = tag.GetPreferredValues(tag.text).x + 14f, tagX = w - 18f - tagW;
+                var box = Ui.Sliced(root, "Dev", Ui.Boxed(new Color(1f, 1f, 1f, 0f), Color.white, 1, 0, 0),
+                    tagX, (h - 21f) * 0.5f, tagW, 21f);
+                box.color = Ui.Rubric;
+                tag.transform.SetParent(box.transform, false);
+                tag.rectTransform.anchoredPosition = Vector2.zero;
+                tag.rectTransform.sizeDelta = new Vector2(tagW, 21f);
+                b.Accents = new Graphic[] { box, tag };
+                right = Mathf.Min(right, tagX - 10f);
+            }
             b.Diamonds = new[]
             {
                 Ui.Diamond(root, w * 0.5f - half, h * 0.5f, 8f, Ui.RubricLight),
-                Ui.Diamond(root, w * 0.5f + half, h * 0.5f, 8f, Ui.RubricLight),
+                Ui.Diamond(root, right, h * 0.5f, 8f, Ui.RubricLight),
             };
 
             var button = face.gameObject.AddComponent<Button>();
@@ -374,6 +399,8 @@ namespace ArcaneGambit.Game
             b.Shadow.color = new Color(1f, 1f, 1f, ShadowAlpha * t);
             b.Label.color = Color.Lerp(Ui.InkText, Ui.Cream, t);
             foreach (var d in b.Diamonds) d.color = new Color(Ui.RubricLight.r, Ui.RubricLight.g, Ui.RubricLight.b, t);
+            if (b.Accents != null)
+                foreach (var a in b.Accents) a.color = Color.Lerp(Ui.Rubric, Ui.Cream, t);
             b.Root.anchoredPosition = new Vector2(b.Root.anchoredPosition.x, -b.Y + t);
         }
 
@@ -390,6 +417,7 @@ namespace ArcaneGambit.Game
             _focus = -1;
             BuildUi();
             _intro.Clear();
+            _career?.Relayout();
         }
 
         // Everything is laid out for one profile, so another one means building it all again, open screens included.
@@ -405,6 +433,77 @@ namespace ArcaneGambit.Game
                 Rebuild();
             }
             if (_options != null) _options.Relayout();
+        }
+
+        void OnCareerChanged()
+        {
+            if (_careerCard == null) return;
+            var stage = (RectTransform)_careerCard.parent;
+            int index = _careerCard.GetSiblingIndex();
+            var old = _careerCard;
+            _intro.RemoveAll(s => s.Group != null && s.Group.transform == old);
+            Destroy(old.gameObject);
+            BuildCareerCard(stage, intro: false);
+            _careerCard.SetSiblingIndex(index);
+            _career?.Relayout();
+        }
+
+        void OpenCareer()
+        {
+            _focus = -1;
+            if (_career == null) _career = new CareerModal(() => _root, () => _career = null);
+        }
+
+        // The commander's insignia: rank, level and the bar to the next level. A click opens the career.
+        void BuildCareerCard(RectTransform stage, bool intro = true)
+        {
+            bool phone = UiProfile.Mobile;
+            float w = phone ? 236f : 480f, h = phone ? 48f : 100f;
+            var card = _careerCard = Ui.Rect(stage, "Career", CardX, CardY, w, h);
+            card.localScale = new Vector3(CardScale, CardScale, 1f);
+            var lift = Ui.Rect(card, "Lift", 0f, 0f, w, h);
+            var shadow = Ui.Sliced(lift, "Shadow", Ui.Art("Card_Shadow"), -14f, 4f, w + 28f, h + 22f);
+            shadow.pixelsPerUnitMultiplier = 60f / 18f;
+            shadow.color = new Color(1f, 1f, 1f, 0.5f);
+            var face = Ui.Sliced(lift, "Face", Ui.MenuButton, 0f, 0f, w, h, raycast: true);
+            var hover = Ui.Sliced(lift, "Hover", Ui.Boxed(Color.clear, Ui.Rubric, 0, 5, 1), 0f, 0f, w, h);
+            hover.enabled = false;
+
+            long xp = CareerStore.TotalXp;
+            int level = Career.Level(xp);
+            var (into, need) = Career.LevelProgress(xp);
+            string progress = level >= Career.MaxLevel ? Loc.Get("ui.career.cardMax")
+                : Loc.Format("ui.career.cardXp", Loc.Number(into), Loc.Number(need));
+            string levelText = Loc.Format("ui.career.cardLevel", level) + $"<color={Ui.ToHex(Ui.InkBody)}>{progress}</color>";
+            float icon = phone ? 36f : 64f, textX = phone ? 52f : 98f, textW = phone ? 158f : 328f;
+            CareerUi.Insignia(lift, CareerStore.CurrentRank, phone ? 8f : 16f, (h - icon) * 0.5f, icon);
+            var rank = Ui.Text(lift, CareerUi.RankName(CareerStore.CurrentRank), Ui.TitleFont, phone ? 16f : 29f, Ui.InkText,
+                textX, phone ? 4f : 12f, textW, phone ? 20f : 34f);
+            rank.characterSpacing = 2f;
+            rank.textWrappingMode = TextWrappingModes.NoWrap;
+            var lv = Ui.Text(lift, levelText, Ui.BodyFont, phone ? 12f : 19f, Ui.InkText, textX, phone ? 23f : 48f, textW,
+                phone ? 16f : 24f);
+            lv.textWrappingMode = TextWrappingModes.NoWrap;
+            var bar = CareerUi.Bar(lift, textX, phone ? 39f : 77f, textW, phone ? 5f : 9f);
+            CareerUi.Segment(bar, 0f, CareerUi.LevelFraction(xp), Ui.Rubric);
+            float chevron = phone ? 12f : 18f;
+            var arrow = Ui.Rect(lift, "Chevron", w - (phone ? 10f : 18f) - chevron, (h - chevron) * 0.5f, chevron, chevron);
+            Ui.Chevron(arrow, chevron * 0.45f, chevron * 0.5f, chevron * 0.4f, 1, Ui.Rubric);
+            float arrowX = arrow.anchoredPosition.x;
+
+            var button = face.gameObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            button.onClick.AddListener(OpenCareer);
+            Ui.OnHover(face.gameObject, () => Hover(true), () => Hover(false));
+
+            void Hover(bool on)
+            {
+                hover.enabled = on;
+                lift.anchoredPosition = new Vector2(0f, on ? 1f : 0f);
+                shadow.color = new Color(1f, 1f, 1f, on ? ShadowAlpha : 0.5f);
+                arrow.anchoredPosition = new Vector2(arrowX + (on ? 3f : 0f), arrow.anchoredPosition.y);
+            }
+            if (intro) AddIntroRise(card, 1.4f, 0.5f);
         }
 
         void OpenCredits()

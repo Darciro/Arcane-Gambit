@@ -9,13 +9,18 @@ namespace ArcaneGambit.Rules
         public const int Size = 8;
         public const int MaxMorale = 8;
         public const int MoralePerTurn = 2;
-        public const int OrdersPerTurn = 2;
+        public const int DominionMorale = 1;
         public const int StartingHand = 4;
         public const int ShotRange = 3;
         public const int SightRange = 2;
         public const int FireballRange = 2;
+        public const int DownpourFireballRange = 1;
         public const int MaxConditions = 3;
+        public const int WagonMorale = 2;
+        public const int SpoilsMorale = 2;
         const int FortificationTurns = 4;
+        const int CampfireTurns = 2;
+        const int LightningCandidates = 3;
 
         public static readonly UnitType[] Recruitable =
             { UnitType.Infantry, UnitType.Cavalry, UnitType.Crossbowmen, UnitType.SiegeEngineers, UnitType.Marshal };
@@ -41,6 +46,7 @@ namespace ArcaneGambit.Rules
         readonly List<MatchEvent> _events = new List<MatchEvent>();
         readonly List<CardId> _foresight = new List<CardId>();
         readonly List<CardId> _conditions = new List<CardId>();
+        readonly List<Side> _conditionOwners = new List<Side>();
         int _nextUnitId = 1;
 
         public int Turn { get; private set; }
@@ -60,6 +66,8 @@ namespace ArcaneGambit.Rules
         public IReadOnlyList<CardId> Conditions => _conditions;
 
         public bool HasCondition(CardId card) => _conditions.Contains(card);
+
+        public Side ConditionOwner(CardId card) => _conditionOwners[_conditions.IndexOf(card)];
 
         public Player Get(Side side) => _players[(int)side];
         public Player CurrentPlayer => Get(Current);
@@ -111,6 +119,7 @@ namespace ArcaneGambit.Rules
                 _markers.Add(new Marker { Kind = m.Kind, Pos = m.Pos, Owner = m.Owner, ExpiresTurn = m.ExpiresTurn });
             _foresight.AddRange(source._foresight);
             _conditions.AddRange(source._conditions);
+            _conditionOwners.AddRange(source._conditionOwners);
             _nextUnitId = source._nextUnitId;
             Turn = source.Turn;
             Current = source.Current;
@@ -123,7 +132,7 @@ namespace ArcaneGambit.Rules
                 Pending = new PendingCapture
                 {
                     Attacker = FindUnit(pc.Attacker.Id), Defender = FindUnit(pc.Defender.Id),
-                    From = pc.From, Target = pc.Target, Card = pc.Card,
+                    From = pc.From, Target = pc.Target, Card = pc.Card, Piercing = pc.Piercing,
                 };
         }
 
@@ -131,8 +140,10 @@ namespace ArcaneGambit.Rules
         {
             var p = new Player(source.Side)
             {
-                Morale = source.Morale, Orders = source.Orders, BonusMoves = source.BonusMoves,
-                PlayedProactive = source.PlayedProactive, WagonReady = source.WagonReady,
+                Morale = source.Morale, MoveMade = source.MoveMade, BannerUsed = source.BannerUsed,
+                ExtraMoves = source.ExtraMoves, ExtraMoveCard = source.ExtraMoveCard, WagonReady = source.WagonReady,
+                CapturedThisTurn = source.CapturedThisTurn, CaptorId = source.CaptorId,
+                WorstDeficit = source.WorstDeficit,
             };
             foreach (var pair in source.Reserve) p.Reserve[pair.Key] = pair.Value;
             p.Deck.AddRange(source.Deck);
@@ -201,18 +212,73 @@ namespace ArcaneGambit.Rules
         public bool CanAct(Unit u) =>
             Phase == Phase.Maneuvers && u != null && u.Side == Current && u.RecruitedTurn != Turn;
 
+        /// <summary>Whether the current player may still make the turn's own move.</summary>
+        public bool MoveLeft => Phase == Phase.Maneuvers && !CurrentPlayer.MoveMade;
+
+        /// <summary>The current player has not moved yet and has a legal move, so the turn cannot end.</summary>
+        public bool MustMove => MoveLeft && HasLegalMove();
+
+        public bool CanEndTurn => Phase == Phase.Maneuvers && !MustMove;
+
+        bool HasLegalMove()
+        {
+            foreach (var type in Recruitable)
+                if (CanRecruit(type)) return true;
+            foreach (var u in _units)
+                if (CanAct(u) && (Reach(u, captures: false).Count > 0 || CaptureTargets(u).Count > 0)) return true;
+            return false;
+        }
+
+        /// <summary>Forced March moves any unit, even one that already moved, without capturing; Advance Signal
+        /// moves or captures with an Infantry other than the captor.</summary>
+        public bool ExtraMoveFor(Unit u, bool capture)
+        {
+            var p = CurrentPlayer;
+            if (p.ExtraMoves <= 0 || !CanAct(u) || !BonusAllowed(u)) return false;
+            return p.ExtraMoveCard == CardId.AdvanceSignal
+                ? u.Type == UnitType.Infantry && u.Id != p.CaptorId
+                : !capture;
+        }
+
+        // The extra move is spent first whenever it applies, since the turn's own move can do everything it can.
+        void SpendMove(Unit u, bool capture)
+        {
+            var p = CurrentPlayer;
+            if (ExtraMoveFor(u, capture)) p.ExtraMoves--;
+            else p.MoveMade = true;
+        }
+
+        void GrantExtraMove(CardId card)
+        {
+            var p = CurrentPlayer;
+            p.ExtraMoves = 1;
+            p.ExtraMoveCard = card;
+        }
+
+        /// <summary>Non-Sovereign units of the side standing in the enemy half of the board.</summary>
+        public int Dominion(Side side)
+        {
+            int count = 0;
+            foreach (var u in _units)
+                if (u.Side == side && u.Type != UnitType.Sovereign && InEnemyHalf(side, u.Pos)) count++;
+            return count;
+        }
+
+        public static bool InEnemyHalf(Side side, Coord c) => side == Side.White ? c.Y >= Size / 2 : c.Y < Size / 2;
+
+        public bool HoldsDominion(Side side) => Dominion(side) > Dominion(side.Other());
+
         public List<Coord> MoveTargets(Unit u)
         {
             if (!CanAct(u)) return new List<Coord>();
-            var p = CurrentPlayer;
-            var result = p.Orders > 0 || (p.BonusMoves > 0 && BonusAllowed(u)) ? Reach(u, captures: false) : new List<Coord>();
+            var result = MoveLeft || ExtraMoveFor(u, capture: false) ? Reach(u, captures: false) : new List<Coord>();
             if (CanStep(u)) result.AddRange(StepSquares(u));
             return result;
         }
 
         public List<Coord> CaptureTargets(Unit u)
         {
-            if (!CanAct(u) || CurrentPlayer.Orders <= 0) return new List<Coord>();
+            if (!CanAct(u) || !(MoveLeft || ExtraMoveFor(u, capture: true))) return new List<Coord>();
             var result = Reach(u, captures: true);
             if (u.HasLance)
                 foreach (var via in StepSquares(u))
@@ -323,7 +389,7 @@ namespace ArcaneGambit.Rules
             var p = CurrentPlayer;
             return Phase == Phase.Maneuvers && type != UnitType.Sovereign
                 && p.Reserve.TryGetValue(type, out int left) && left > 0
-                && p.Morale >= Cost(type) && p.Orders > 0 && RecruitSquares().Count > 0;
+                && p.Morale >= Cost(type) && !p.MoveMade && RecruitSquares().Count > 0;
         }
 
         public Unit Place(Side side, UnitType type, Coord c)
@@ -339,7 +405,7 @@ namespace ArcaneGambit.Rules
             var p = CurrentPlayer;
             p.Morale -= Cost(type);
             p.Reserve[type]--;
-            p.Orders--;
+            p.MoveMade = true;
             var u = Place(Current, type, c);
             u.RecruitedTurn = Turn;
             AddLog(LogKind.Recruited, Current, unit: type, to: c);
@@ -359,8 +425,7 @@ namespace ArcaneGambit.Rules
                 Shift(u, to, LogKind.ExtraStep);
                 return true;
             }
-            var p = CurrentPlayer;
-            if (p.BonusMoves > 0 && BonusAllowed(u)) p.BonusMoves--; else p.Orders--;
+            SpendMove(u, capture: false);
             u.MovedThisTurn = true;
             u.Jumped = u.Type == UnitType.Cavalry;
             Shift(u, to, LogKind.Moved);
@@ -378,7 +443,7 @@ namespace ArcaneGambit.Rules
         public bool DeclareCapture(Unit attacker, Coord target)
         {
             if (!CaptureTargets(attacker).Contains(target)) return false;
-            CurrentPlayer.Orders--;
+            SpendMove(attacker, capture: true);
             attacker.Jumped = false;
             CardId? card = null;
             if (attacker.HasLance)
@@ -397,11 +462,12 @@ namespace ArcaneGambit.Rules
             return true;
         }
 
-        void StartCapture(Unit attacker, Unit defender, CardId? card)
+        void StartCapture(Unit attacker, Unit defender, CardId? card, bool piercing = false)
         {
             Pending = new PendingCapture
             {
                 Attacker = attacker, Defender = defender, From = attacker.Pos, Target = defender.Pos, Card = card,
+                Piercing = piercing,
             };
             // Side/Unit/From = attacker; OtherUnit/To = defender; Card = declaring card; Flag = the attacker stays put.
             AddLog(LogKind.CaptureDeclared, attacker.Side, unit: attacker.Type, from: attacker.Pos,
@@ -442,7 +508,9 @@ namespace ArcaneGambit.Rules
                     && CounterchargeSquare(d).HasValue,
                 CardId.SmokeScreen => pc.Ranged,
                 CardId.HeroicInterposition => !pc.Arcane && GuardFor(d) != null,
-                CardId.VigilSeal => d.Type == UnitType.Sovereign && pc.Card.HasValue,
+                CardId.DisperseRanks => d.Type == UnitType.Infantry && pc.Advances && SidestepSquare(d).HasValue,
+                CardId.WarAlarm => d.Type != UnitType.Sovereign,
+                CardId.VigilSeal => d.Type == UnitType.Sovereign && (pc.Card.HasValue || pc.Attacker.HasHammer),
                 _ => false,
             };
         }
@@ -467,6 +535,33 @@ namespace ArcaneGambit.Rules
         {
             var squares = Reach(cavalry, captures: false);
             return squares.Count > 0 ? squares[0] : (Coord?)null;
+        }
+
+        /// <summary>The free square beside the unit for Disperse Ranks, preferring one no enemy threatens.</summary>
+        public Coord? SidestepSquare(Unit u)
+        {
+            Coord? fallback = null;
+            foreach (var c in LateralSquares(u))
+            {
+                if (!Exposed(c, u.Side)) return c;
+                fallback ??= c;
+            }
+            return fallback;
+        }
+
+        List<Coord> LateralSquares(Unit u)
+        {
+            var result = new List<Coord>();
+            foreach (int dx in new[] { -1, 1 })
+                if (IsFree(u.Pos + new Coord(dx, 0))) result.Add(u.Pos + new Coord(dx, 0));
+            return result;
+        }
+
+        bool Exposed(Coord c, Side side)
+        {
+            foreach (var e in _units)
+                if (e.Side != side && ThreatSquares(e, e.Pos).Contains(c)) return true;
+            return false;
         }
 
         /// <summary>An allied Infantry adjacent to the unit, if any.</summary>
@@ -528,9 +623,14 @@ namespace ArcaneGambit.Rules
 
                 case CardId.OrganizedRetreat:
                 case CardId.Countercharge:
+                case CardId.DisperseRanks:
                 {
-                    var back = reaction == CardId.OrganizedRetreat
-                        ? RetreatSquare(defender).Value : CounterchargeSquare(defender).Value;
+                    var back = reaction switch
+                    {
+                        CardId.OrganizedRetreat => RetreatSquare(defender).Value,
+                        CardId.Countercharge => CounterchargeSquare(defender).Value,
+                        _ => SidestepSquare(defender).Value,
+                    };
                     bool attackerStays = !pc.Advances || reaction == CardId.Countercharge;
                     var defenderFrom = defender.Pos;
                     defender.Pos = back;
@@ -564,7 +664,7 @@ namespace ArcaneGambit.Rules
                 }
             }
 
-            if (pc.Ranged && defender.RangedProtection > 0)
+            if (pc.Ranged && !pc.Piercing && defender.RangedProtection > 0)
             {
                 defender.RangedProtection--;
                 Block(pc, default, byEquipment: true);
@@ -593,7 +693,13 @@ namespace ArcaneGambit.Rules
                 attacker.Pos = defender.Pos;
                 Emit(EventKind.Moved, attacker.Id, from, attacker.Pos);
             }
-            AddLog(LogKind.UnitCaptured, defender.Side, unit: defender.Type, to: defender.Pos);
+            // Side/Unit/To = the captured unit; OtherUnit = the captor; Flag = the captor was recruited during the match.
+            AddLog(LogKind.UnitCaptured, defender.Side, unit: defender.Type, to: defender.Pos,
+                otherUnit: attacker.Type, flag: attacker.RecruitedTurn >= 0);
+            var captor = Get(attacker.Side);
+            captor.CapturedThisTurn = true;
+            captor.CaptorId = attacker.Id;
+            if (reaction == CardId.WarAlarm) DrawAndLog(Get(defender.Side), 2);
 
             if (defender.Type == UnitType.Sovereign)
             {
@@ -613,9 +719,20 @@ namespace ArcaneGambit.Rules
 
         public bool EndTurn()
         {
-            if (Phase != Phase.Maneuvers) return false;
+            if (!CanEndTurn) return false;
+            var p = CurrentPlayer;
+            p.WorstDeficit = Math.Max(p.WorstDeficit, Material(Current.Other()) - Material(Current));
             StartTurn(Current.Other());
             return true;
+        }
+
+        /// <summary>The recruit cost of a side's units on the board, Sovereign excluded.</summary>
+        public int Material(Side side)
+        {
+            int total = 0;
+            foreach (var u in _units)
+                if (u.Side == side) total += Cost(u.Type);
+            return total;
         }
 
         void StartTurn(Side side)
@@ -636,20 +753,36 @@ namespace ArcaneGambit.Rules
 
             var p = Get(side);
             int before = p.Morale;
-            p.Morale = Math.Min(MaxMorale, p.Morale + MoralePerTurn + (p.WagonReady ? 1 : 0));
+            p.Morale = Math.Min(MaxMorale, p.Morale + MoralePerTurn + (p.WagonReady ? WagonMorale : 0));
             p.WagonReady = false;
-            p.Orders = OrdersPerTurn;
-            p.BonusMoves = 0;
-            p.PlayedProactive = false;
+            foreach (var each in _players)
+            {
+                each.CapturedThisTurn = false;
+                each.CaptorId = 0;
+            }
+            p.MoveMade = p.BannerUsed = false;
+            p.ExtraMoves = 0;
             foreach (var u in _units)
             {
                 u.MovedThisTurn = false;
                 u.Jumped = false;
             }
+            int gained = p.Morale - before;
+
+            bool dominion = HoldsDominion(side);
+            int dominionGain = 0;
+            if (dominion)
+            {
+                int held = p.Morale;
+                p.Morale = Math.Min(MaxMorale, p.Morale + DominionMorale);
+                dominionGain = p.Morale - held;
+            }
 
             bool drew = Draw(p);
-            // Amount = Morale gained; Flag = a card was drawn.
-            AddLog(LogKind.Preparation, side, amount: p.Morale - before, flag: drew);
+            // Amount = Morale gained, the dominion's excluded; Flag = a card was drawn.
+            AddLog(LogKind.Preparation, side, amount: gained, flag: drew);
+            // Amount = Morale gained, 0 when already at the cap.
+            if (dominion) AddLog(LogKind.Dominion, side, amount: dominionGain);
             Emit(EventKind.TurnStarted);
         }
 
@@ -672,6 +805,7 @@ namespace ArcaneGambit.Rules
             }
         }
 
+        /// <summary>Three squares are drawn and whoever played the storm marks the one that hurts the enemy most.</summary>
         void MarkLightning()
         {
             var squares = new List<Coord>();
@@ -681,9 +815,22 @@ namespace ArcaneGambit.Rules
                     var c = new Coord(x, y);
                     if (At(c)?.Type != UnitType.Sovereign) squares.Add(c);
                 }
-            var mark = squares[_rng.Next(squares.Count)];
-            AddMarker(MarkerKind.Lightning, mark, Current, int.MaxValue);
-            AddLog(LogKind.LightningMarked, Current, to: mark);
+            var owner = ConditionOwner(CardId.LightningStorm);
+            Coord mark = default;
+            int best = int.MinValue;
+            for (int i = 0; i < LightningCandidates && squares.Count > 0; i++)
+            {
+                int k = _rng.Next(squares.Count);
+                var c = squares[k];
+                squares.RemoveAt(k);
+                var victim = At(c);
+                int score = victim == null ? 0 : (Cost(victim.Type) + 1) * (victim.Side == owner ? -1 : 1);
+                if (score <= best) continue;
+                best = score;
+                mark = c;
+            }
+            AddMarker(MarkerKind.Lightning, mark, owner, int.MaxValue);
+            AddLog(LogKind.LightningMarked, owner, to: mark);
         }
 
         void StrikeLightning()
@@ -704,15 +851,18 @@ namespace ArcaneGambit.Rules
                 to: mark.Value, flag: hit);
         }
 
-        void AddCondition(CardId card)
+        void AddCondition(CardId card, Side owner)
         {
             if (_conditions.Count == MaxConditions) RemoveCondition(_conditions[0], displaced: true);
             _conditions.Add(card);
+            _conditionOwners.Add(owner);
         }
 
         void RemoveCondition(CardId card, bool displaced)
         {
-            _conditions.Remove(card);
+            int index = _conditions.IndexOf(card);
+            _conditions.RemoveAt(index);
+            _conditionOwners.RemoveAt(index);
             if (card == CardId.LightningStorm) ClearLightning();
             // Flag = pushed out by a new condition rather than dispelled.
             AddLog(LogKind.WeatherCleared, Current, card: card, flag: displaced);
@@ -726,13 +876,30 @@ namespace ArcaneGambit.Rules
             return true;
         }
 
+        int Draw(Player p, int count)
+        {
+            int drawn = 0;
+            while (drawn < count && Draw(p)) drawn++;
+            return drawn;
+        }
+
+        void DrawAndLog(Player p, int count)
+        {
+            int drawn = Draw(p, count);
+            // Amount = cards drawn.
+            if (drawn > 0) AddLog(LogKind.CardDrawn, p.Side, amount: drawn);
+        }
+
         public static int PickCount(CardId card) => card switch
         {
             CardId.ReinforcedShield or CardId.ReinforcedArmor or CardId.WarHammer or CardId.CampaignHorseshoes
                 or CardId.CrossbowPavise or CardId.MarshalsBanner or CardId.JoustingLance or CardId.CavalryFeint
-                or CardId.ImprovisedPalisade or CardId.ShallowDitch => 1,
+                or CardId.PiercingBolts or CardId.WickerShield
+                or CardId.ImprovisedPalisade or CardId.ShallowDitch or CardId.Campfire or CardId.BorderReinforcement => 1,
             CardId.CrossbowVolley or CardId.SiegeOrder or CardId.Fireball or CardId.ExtraRations or CardId.LineSwap
-                or CardId.AntiCavalryStakes => 2,
+                or CardId.AntiCavalryStakes or CardId.FlankManeuver or CardId.MountedPatrol or CardId.FrontalShot
+                or CardId.FieldRam or CardId.RoyalEscort or CardId.ColumnMarch
+                or CardId.FrontalAssault or CardId.TranspositionRitual => 2,
             CardId.CoordinatedAdvance => 4,
             _ => 0,
         };
@@ -741,49 +908,67 @@ namespace ArcaneGambit.Rules
         public static bool PicksComplete(CardId card, int picks) =>
             picks == PickCount(card) || (card == CardId.AntiCavalryStakes && picks == 1);
 
-        public static bool UsesOrder(CardId card) =>
-            card is CardId.CrossbowVolley or CardId.SiegeOrder or CardId.CoordinatedAdvance or CardId.LineSwap;
+        public static bool CountsAsMove(CardId card) =>
+            card is CardId.CrossbowVolley or CardId.SiegeOrder or CardId.CoordinatedAdvance or CardId.LineSwap
+                or CardId.FlankManeuver or CardId.MountedPatrol or CardId.FrontalShot or CardId.FieldRam
+                or CardId.RoyalEscort or CardId.ColumnMarch or CardId.FrontalAssault or CardId.BorderReinforcement
+                or CardId.TranspositionRitual;
 
         public static bool DeclaresCapture(CardId card) =>
-            card is CardId.CrossbowVolley or CardId.SiegeOrder or CardId.Fireball;
+            card is CardId.CrossbowVolley or CardId.SiegeOrder or CardId.Fireball or CardId.FrontalShot
+                or CardId.FrontalAssault;
 
-        /// <summary>A Tactic aimed first at an Infantry next to a Marshal's Banner costs 1 less.</summary>
+        /// <summary>A Tactic involving an allied Infantry next to a Marshal's Banner costs 1 less.</summary>
         public int CardCost(CardId card, IReadOnlyList<Coord> picks)
         {
             int cost = CardCatalog.Get(card).Cost;
-            var first = picks.Count > 0 ? At(picks[0]) : null;
-            return first != null && Banners(card, first) ? Math.Max(0, cost - 1) : cost;
+            foreach (var c in picks)
+            {
+                var u = At(c);
+                if (u != null && Banners(card, u)) return Math.Max(0, cost - 1);
+            }
+            return cost;
         }
 
         bool Banners(CardId card, Unit target)
         {
-            if (CardCatalog.Get(card).Kind != CardKind.Tactic || target.Type != UnitType.Infantry) return false;
+            if (CardCatalog.Get(card).Kind != CardKind.Tactic || target.Type != UnitType.Infantry || target.Side != Current
+                || CurrentPlayer.BannerUsed)
+                return false;
             foreach (var u in _units)
                 if (u.HasBanner && u.Side == target.Side && Distance(u.Pos, target.Pos) == 1) return true;
             return false;
         }
 
-        bool Affordable(CardId card, Unit target) => CurrentPlayer.Morale >= CardCost(card, new[] { target.Pos });
-
         public bool CanPlay(CardId card)
         {
             var p = CurrentPlayer;
             var info = CardCatalog.Get(card);
-            if (Phase != Phase.Maneuvers || info.IsReaction || p.PlayedProactive || !p.Hand.Contains(card)) return false;
-            bool bannered = card is CardId.LineSwap or CardId.CoordinatedAdvance
-                && _units.Exists(u => u.HasBanner && u.Side == Current);
+            if (Phase != Phase.Maneuvers || info.IsReaction || !p.Hand.Contains(card)) return false;
+            // The banner's discount depends on the picks, so only the final pick is held to the exact cost.
+            bool bannered = info.Kind == CardKind.Tactic && !p.BannerUsed && _units.Exists(u => u.HasBanner && u.Side == Current);
             if (p.Morale < info.Cost - (bannered ? 1 : 0)) return false;
-            if (UsesOrder(card) && p.Orders <= 0) return false;
+            if (CountsAsMove(card) && p.MoveMade) return false;
             if (info.IsWeather) return !HasCondition(card);
             switch (card)
             {
                 case CardId.SeersOmen:
                 case CardId.ScoutsAhead:
+                case CardId.RoyalMessenger:
                     return p.Deck.Count > 0;
                 case CardId.OracleEcho: return EchoOptions(p).Count > 0;
+                case CardId.RecoverArms: return ArmsOptions(p).Count > 0;
+                case CardId.ResourceRedistribution: return p.Hand.Count > 1 && p.Deck.Count > 0;
                 case CardId.ForcedMarch: return !HasCondition(CardId.Blizzard);
                 case CardId.SupplyWagon: return !p.WagonReady;
+                case CardId.SpoilsOfWar: return p.CapturedThisTurn;
                 case CardId.DawnPrayer: return _conditions.Count > 0 || p.Deck.Count > 0;
+                case CardId.AdvanceSignal:
+                    return p.CapturedThisTurn && _units.Exists(u => u.Side == Current && u.Type == UnitType.Infantry
+                        && u.Id != p.CaptorId && CanAct(u) && BonusAllowed(u)
+                        && (Reach(u, captures: false).Count > 0 || Reach(u, captures: true).Count > 0));
+                case CardId.BorderReinforcement when !p.Reserve.TryGetValue(UnitType.Infantry, out int left) || left == 0:
+                    return false;
             }
             return PickCount(card) == 0 || CardTargets(card, Array.Empty<Coord>()).Count > 0;
         }
@@ -805,6 +990,12 @@ namespace ArcaneGambit.Rules
                         if (match(new Coord(x, y))) result.Add(new Coord(x, y));
             }
 
+            void Pairs(Predicate<Unit> who, Func<Unit, List<Coord>> where)
+            {
+                if (picks.Count == 0) Own(u => who(u) && where(u).Count > 0);
+                else if (first != null) result.AddRange(where(first));
+            }
+
             switch (card)
             {
                 case CardId.ReinforcedShield: Own(u => u.Protection == 0); break;
@@ -817,11 +1008,19 @@ namespace ArcaneGambit.Rules
                 case CardId.JoustingLance: Own(u => u.Type == UnitType.Cavalry && !u.HasLance); break;
                 case CardId.MarshalsBanner: Own(u => u.Type == UnitType.Marshal && !u.HasBanner); break;
                 case CardId.CavalryFeint: Own(u => u.Type == UnitType.Cavalry && u.FeintTurn != Turn); break;
+                case CardId.PiercingBolts: Own(u => u.Type == UnitType.Crossbowmen && !u.HasPiercing); break;
+                case CardId.WickerShield: Own(u => u.Type == UnitType.Infantry && u.RangedProtection == 0); break;
 
                 case CardId.ImprovisedPalisade:
                     Squares(c => CanBuild(c) && NextToOwn(c, UnitType.Infantry, UnitType.SiegeEngineers));
                     break;
                 case CardId.ShallowDitch: Squares(c => CanBuild(c) && NextToOwn(c, UnitType.SiegeEngineers)); break;
+                case CardId.Campfire:
+                    Squares(c => CanBuild(c) && NextToOwn(c, UnitType.Infantry, UnitType.SiegeEngineers));
+                    break;
+                case CardId.BorderReinforcement:
+                    Squares(c => c.Y == ThirdRank && IsFree(c) && NextToOwn(c, UnitType.Infantry));
+                    break;
                 case CardId.AntiCavalryStakes:
                     if (picks.Count == 0) Squares(c => CanBuild(c) && NextToOwn(c, UnitType.Infantry));
                     else Squares(c => c != picks[0] && CanBuild(c) && SharedInfantry(c, picks[0]));
@@ -846,17 +1045,21 @@ namespace ArcaneGambit.Rules
                     else result.AddRange(StepSquares(first));
                     break;
 
-                case CardId.LineSwap:
-                    if (picks.Count == 0) Own(u => Swappable(u) && Affordable(card, u) && SwapPartners(u).Count > 0);
-                    else result.AddRange(SwapPartners(first));
-                    break;
+                case CardId.LineSwap: Pairs(Swappable, SwapPartners); break;
+                case CardId.FlankManeuver: Pairs(u => u.Type == UnitType.Infantry && CanAct(u), LateralSquares); break;
+                case CardId.MountedPatrol: Pairs(u => u.Type == UnitType.Cavalry && CanAct(u), PatrolSquares); break;
+                case CardId.FrontalShot: Pairs(u => u.Type == UnitType.Crossbowmen && CanAct(u), PointBlankTargets); break;
+                case CardId.FieldRam: Pairs(u => u.Type == UnitType.SiegeEngineers && CanAct(u), RamSquares); break;
+                case CardId.RoyalEscort: Pairs(u => u.Type == UnitType.Sovereign && CanAct(u), EscortPartners); break;
+                case CardId.ColumnMarch: Pairs(u => u.Type == UnitType.Infantry && CanAct(u), ColumnSquares); break;
+                case CardId.FrontalAssault: Pairs(u => u.Type == UnitType.Infantry && CanAct(u), AssaultTargets); break;
+                case CardId.TranspositionRitual: Pairs(u => u.Type != UnitType.Sovereign && CanAct(u), RitualPartners); break;
 
                 case CardId.CoordinatedAdvance:
                     switch (picks.Count)
                     {
                         case 0:
-                            Own(u => u.Type == UnitType.Infantry && CanAct(u) && Affordable(card, u)
-                                && Reach(u, captures: false).Count > 0);
+                            Own(u => u.Type == UnitType.Infantry && CanAct(u) && Reach(u, captures: false).Count > 0);
                             break;
                         case 1: result.AddRange(Reach(first, captures: false)); break;
                         case 2:
@@ -867,6 +1070,86 @@ namespace ArcaneGambit.Rules
                     }
                     break;
             }
+
+            if (picks.Count == PickCount(card) - 1)
+            {
+                var full = new List<Coord>(picks) { default };
+                result.RemoveAll(c =>
+                {
+                    full[full.Count - 1] = c;
+                    return CurrentPlayer.Morale < CardCost(card, full);
+                });
+            }
+            return result;
+        }
+
+        int ThirdRank => Current == Side.White ? 2 : Size - 3;
+
+        List<Coord> PatrolSquares(Unit u)
+        {
+            var result = new List<Coord>();
+            foreach (var d in s_orthogonal)
+                if (IsFree(u.Pos + d) && CanEnd(u, u.Pos + d)) result.Add(u.Pos + d);
+            return result;
+        }
+
+        List<Coord> PointBlankTargets(Unit shooter)
+        {
+            var result = new List<Coord>();
+            foreach (var d in s_orthogonal)
+            {
+                var c = shooter.Pos + d;
+                var occupant = c.InBoard ? At(c) : null;
+                if (occupant != null && occupant.Side != shooter.Side && occupant.Type != UnitType.Sovereign && !BlocksShot(c))
+                    result.Add(c);
+            }
+            return result;
+        }
+
+        List<Coord> RamSquares(Unit engineers)
+        {
+            var result = new List<Coord>();
+            foreach (var d in s_orthogonal)
+                if (HasMarker(engineers.Pos + d, MarkerKind.Palisade)) result.Add(engineers.Pos + d);
+            return result;
+        }
+
+        List<Coord> EscortPartners(Unit sovereign)
+        {
+            var result = new List<Coord>();
+            foreach (var d in s_all)
+            {
+                var other = At(sovereign.Pos + d);
+                if (other != null && other.Side == sovereign.Side && other.Type == UnitType.Infantry && CanAct(other))
+                    result.Add(other.Pos);
+            }
+            return result;
+        }
+
+        List<Coord> ColumnSquares(Unit infantry)
+        {
+            var step = new Coord(0, infantry.Side.Forward());
+            var result = new List<Coord>();
+            if (IsFree(infantry.Pos + step) && IsFree(infantry.Pos + step * 2)) result.Add(infantry.Pos + step * 2);
+            return result;
+        }
+
+        List<Coord> AssaultTargets(Unit infantry)
+        {
+            var c = infantry.Pos + new Coord(0, infantry.Side.Forward());
+            var occupant = c.InBoard ? At(c) : null;
+            var result = new List<Coord>();
+            if (occupant != null && occupant.Side != infantry.Side && occupant.Type != UnitType.Sovereign) result.Add(c);
+            return result;
+        }
+
+        List<Coord> RitualPartners(Unit u)
+        {
+            var result = new List<Coord>();
+            foreach (var other in _units)
+                if (other != u && other.Side == u.Side && other.Type != UnitType.Sovereign && CanAct(other)
+                    && Distance(other.Pos, u.Pos) <= 2)
+                    result.Add(other.Pos);
             return result;
         }
 
@@ -890,7 +1173,8 @@ namespace ArcaneGambit.Rules
             var result = new List<Coord>();
             if (shooter == null) return result;
             int range = HasCondition(CardId.Gale) ? Math.Max(1, ShotRange - 1) : ShotRange;
-            if (HasCondition(CardId.Fog)) range = Math.Min(range, SightRange);
+            bool fog = HasCondition(CardId.Fog);
+            if (fog) range = Math.Min(range, SightRange);
             foreach (var d in dirs)
                 for (int step = 1; step <= range; step++)
                 {
@@ -898,7 +1182,8 @@ namespace ArcaneGambit.Rules
                     if (!c.InBoard || BlocksShot(c)) break;
                     var occupant = At(c);
                     if (occupant == null) continue;
-                    bool seen = step <= SightRange || !HasCondition(CardId.MoonlessNight) || Observed(shooter.Side, c);
+                    bool observed = Observed(shooter.Side, c);
+                    bool seen = (!fog || observed) && (step <= SightRange || !HasCondition(CardId.MoonlessNight) || observed);
                     if (occupant.Side != shooter.Side && occupant.Type != UnitType.Sovereign && seen) result.Add(c);
                     break;
                 }
@@ -915,9 +1200,10 @@ namespace ArcaneGambit.Rules
         {
             var result = new List<Coord>();
             if (caster == null) return result;
+            int range = HasCondition(CardId.Downpour) ? DownpourFireballRange : FireballRange;
             foreach (var u in _units)
                 if (u.Side != caster.Side && (u.Type == UnitType.Infantry || u.Type == UnitType.Crossbowmen)
-                    && Distance(u.Pos, caster.Pos) <= FireballRange)
+                    && Distance(u.Pos, caster.Pos) <= range)
                     result.Add(u.Pos);
             return result;
         }
@@ -946,13 +1232,18 @@ namespace ArcaneGambit.Rules
             return result;
         }
 
-        List<CardId> EchoOptions(Player p)
+        static List<CardId> EchoOptions(Player p) => DiscardOptions(p, info => info.Kind != CardKind.Arcane);
+
+        static List<CardId> ArmsOptions(Player p) => DiscardOptions(p, info => info.Kind == CardKind.Equipment);
+
+        /// <summary>Distinct matching cards of the discard, most recent first.</summary>
+        static List<CardId> DiscardOptions(Player p, Predicate<CardInfo> match)
         {
             var result = new List<CardId>();
             for (int i = p.Discard.Count - 1; i >= 0; i--)
             {
                 var id = p.Discard[i];
-                if (CardCatalog.Get(id).Kind != CardKind.Arcane && !result.Contains(id)) result.Add(id);
+                if (match(CardCatalog.Get(id)) && !result.Contains(id)) result.Add(id);
             }
             return result;
         }
@@ -973,8 +1264,8 @@ namespace ArcaneGambit.Rules
             p.Morale -= cost;
             p.Hand.Remove(card);
             p.Discard.Add(card);
-            p.PlayedProactive = true;
-            if (UsesOrder(card)) p.Orders--;
+            if (cost < CardCatalog.Get(card).Cost) p.BannerUsed = true;
+            if (CountsAsMove(card)) p.MoveMade = true;
             var target = picks.Count > 0 ? At(picks[0]) : null;
             // Flag = the card targets a unit (Unit/To = that unit).
             AddLog(LogKind.CardPlayed, Current, card: card, flag: target != null,
@@ -990,14 +1281,18 @@ namespace ArcaneGambit.Rules
                 case CardId.CampaignHorseshoes: Equip(target, u => u.HasHorseshoes = true); break;
                 case CardId.JoustingLance: Equip(target, u => u.HasLance = true); break;
                 case CardId.MarshalsBanner: Equip(target, u => u.HasBanner = true); break;
+                case CardId.PiercingBolts: Equip(target, u => u.HasPiercing = true); break;
+                case CardId.WickerShield: Equip(target, u => u.RangedProtection = 1); break;
                 case CardId.CavalryFeint: target.FeintTurn = Turn; break;
 
                 case CardId.ImprovisedPalisade: Fortify(card, MarkerKind.Palisade, picks, Turn + FortificationTurns); break;
                 case CardId.ShallowDitch: Fortify(card, MarkerKind.Ditch, picks, Turn + FortificationTurns); break;
                 case CardId.AntiCavalryStakes: Fortify(card, MarkerKind.Stakes, picks, RoundEnd(1)); break;
+                case CardId.Campfire: Fortify(card, MarkerKind.Smoke, picks, Turn + CampfireTurns); break;
 
                 case CardId.ForcedMarch:
-                    p.BonusMoves++;
+                case CardId.AdvanceSignal:
+                    GrantExtraMove(card);
                     break;
                 case CardId.ExtraRations:
                     Shift(target, picks[1], LogKind.ExtraStep);
@@ -1005,17 +1300,37 @@ namespace ArcaneGambit.Rules
                 case CardId.CrossbowVolley:
                 case CardId.SiegeOrder:
                 case CardId.Fireball:
-                    StartCapture(target, At(picks[1]), card);
-                    break;
-                case CardId.LineSwap:
+                case CardId.FrontalShot:
+                case CardId.FrontalAssault:
                 {
-                    var other = At(picks[1]);
-                    target.Pos = picks[1];
-                    other.Pos = picks[0];
-                    // Unit/From and OtherUnit/To = the two infantry before the swap.
-                    AddLog(LogKind.Swapped, Current, unit: target.Type, from: picks[0], otherUnit: other.Type, to: picks[1]);
-                    Emit(EventKind.Moved, target.Id, picks[0], picks[1]);
-                    Emit(EventKind.Moved, other.Id, picks[1], picks[0]);
+                    bool piercing = target.HasPiercing && card is CardId.CrossbowVolley or CardId.FrontalShot;
+                    if (piercing) target.HasPiercing = false;
+                    StartCapture(target, At(picks[1]), card, piercing);
+                    break;
+                }
+                case CardId.LineSwap:
+                case CardId.RoyalEscort:
+                case CardId.TranspositionRitual:
+                    Swap(target, At(picks[1]));
+                    break;
+                case CardId.FlankManeuver:
+                case CardId.MountedPatrol:
+                case CardId.ColumnMarch:
+                    target.MovedThisTurn = true;
+                    Shift(target, picks[1], LogKind.Moved);
+                    break;
+                case CardId.FieldRam:
+                    Demolish(picks[1]);
+                    target.MovedThisTurn = true;
+                    Shift(target, picks[1], LogKind.Moved);
+                    break;
+                case CardId.BorderReinforcement:
+                {
+                    p.Reserve[UnitType.Infantry]--;
+                    var recruit = Place(Current, UnitType.Infantry, picks[0]);
+                    recruit.RecruitedTurn = Turn;
+                    AddLog(LogKind.Recruited, Current, unit: UnitType.Infantry, to: picks[0]);
+                    Emit(EventKind.Recruited, recruit.Id, picks[0], picks[0]);
                     break;
                 }
                 case CardId.CoordinatedAdvance:
@@ -1038,23 +1353,59 @@ namespace ArcaneGambit.Rules
                     OpenForesight(card);
                     break;
                 case CardId.OracleEcho:
+                case CardId.RecoverArms:
+                case CardId.ResourceRedistribution:
                     _foresight.Clear();
-                    _foresight.AddRange(EchoOptions(p));
+                    _foresight.AddRange(card switch
+                    {
+                        CardId.OracleEcho => EchoOptions(p),
+                        CardId.RecoverArms => ArmsOptions(p),
+                        _ => p.Hand,
+                    });
                     OpenForesight(card);
                     break;
                 case CardId.SupplyWagon:
                     p.WagonReady = true;
                     break;
+                case CardId.SpoilsOfWar:
+                    p.Morale = Math.Min(MaxMorale, p.Morale + SpoilsMorale);
+                    break;
+                case CardId.RoyalMessenger:
+                    DrawAndLog(p, 2);
+                    break;
                 case CardId.DawnPrayer:
                     if (_conditions.Count > 0) RemoveCondition(_conditions[_conditions.Count - 1], displaced: false);
-                    else if (Draw(p)) AddLog(LogKind.CardDrawn, Current);
+                    else DrawAndLog(p, 1);
                     break;
 
                 default:
-                    if (CardCatalog.Get(card).IsWeather) AddCondition(card);
+                    if (CardCatalog.Get(card).IsWeather) AddCondition(card, Current);
                     break;
             }
             return true;
+        }
+
+        void Swap(Unit a, Unit b)
+        {
+            var from = a.Pos;
+            var to = b.Pos;
+            a.Pos = to;
+            b.Pos = from;
+            // Unit/From and OtherUnit/To = the two units before the swap.
+            AddLog(LogKind.Swapped, Current, unit: a.Type, from: from, otherUnit: b.Type, to: to);
+            Emit(EventKind.Moved, a.Id, from, to);
+            Emit(EventKind.Moved, b.Id, to, from);
+        }
+
+        void Demolish(Coord c)
+        {
+            for (int i = _markers.Count - 1; i >= 0; i--)
+            {
+                if (_markers[i].Pos != c || _markers[i].Kind != MarkerKind.Palisade) continue;
+                Emit(EventKind.MarkerRemoved, -1, c, c);
+                _markers.RemoveAt(i);
+            }
+            AddLog(LogKind.Demolished, Current, card: CardId.FieldRam, to: c);
         }
 
         void Equip(Unit target, Action<Unit> gear)
@@ -1083,22 +1434,48 @@ namespace ArcaneGambit.Rules
             if (Phase != Phase.Foresight || index < 0 || index >= _foresight.Count) return false;
             var p = CurrentPlayer;
             var chosen = _foresight[index];
-            if (ForesightCard == CardId.OracleEcho)
+            switch (ForesightCard)
             {
-                p.Discard.Remove(chosen);
-                p.Deck.Add(chosen);
-            }
-            else
-            {
-                for (int i = 0; i < _foresight.Count; i++)
-                    if (i != index) p.Deck.Insert(0, _foresight[i]);
-                if (ForesightCard == CardId.ScoutsAhead) p.Deck.Add(chosen);
-                else p.Hand.Add(chosen);
+                case CardId.OracleEcho:
+                    p.Discard.Remove(chosen);
+                    p.Deck.Add(chosen);
+                    break;
+                case CardId.RecoverArms:
+                    p.Discard.Remove(chosen);
+                    p.Hand.Add(chosen);
+                    break;
+                case CardId.ResourceRedistribution:
+                    p.Hand.Remove(chosen);
+                    p.Discard.Add(chosen);
+                    Draw(p, 2);
+                    break;
+                default:
+                    for (int i = 0; i < _foresight.Count; i++)
+                        if (i != index) p.Deck.Insert(0, _foresight[i]);
+                    p.Hand.Add(chosen);
+                    break;
             }
             _foresight.Clear();
             Phase = Phase.Maneuvers;
             // Card = the card that opened the choice.
             AddLog(LogKind.ForesightDrawn, Current, card: ForesightCard);
+            return true;
+        }
+
+        /// <summary>
+        /// Ends the match at once in favour of the other side, whatever phase it is in. No command or card does this:
+        /// it is the hook for tools such as the Editor's debug menu. False if the match was already over.
+        /// </summary>
+        public bool Resign(Side side)
+        {
+            if (Phase == Phase.GameOver) return false;
+            var winner = side.Other();
+            Pending = null;
+            Winner = winner;
+            Phase = Phase.GameOver;
+            AddLog(LogKind.Victory, winner);
+            var sovereign = _units.Find(u => u.Side == winner && u.Type == UnitType.Sovereign);
+            Emit(EventKind.GameOver, sovereign?.Id ?? -1);
             return true;
         }
 

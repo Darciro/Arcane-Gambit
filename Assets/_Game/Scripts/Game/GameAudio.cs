@@ -5,7 +5,7 @@ namespace ArcaneGambit.Game
 {
     public enum Playlist { Menu, Match, Victory, Defeat }
 
-    public enum Sfx { PageTurn, SealStamp, CardShuffle }
+    public enum Sfx { PageTurn, SealStamp, CardShuffle, CareerLine, CareerTotal, CareerLevel, CareerPromotion }
 
     public sealed class GameAudio : MonoBehaviour
     {

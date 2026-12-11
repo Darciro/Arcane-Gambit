@@ -144,6 +144,13 @@ namespace ArcaneGambit.Game
                 case CardId.CavalryFeint:
                 case CardId.CoordinatedAdvance:
                 case CardId.LineSwap:
+                case CardId.FlankManeuver:
+                case CardId.MountedPatrol:
+                case CardId.ColumnMarch:
+                case CardId.AdvanceSignal:
+                case CardId.RoyalEscort:
+                case CardId.TranspositionRitual:
+                case CardId.FieldRam:
                     if (e.Flag) Play(FxCueId.QuickMove, e.To, _game.PieceAt(e.To));
                     break;
             }

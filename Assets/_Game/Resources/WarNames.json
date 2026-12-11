@@ -1,0 +1,446 @@
+{
+  "versao": 1,
+  "regras": {
+    "maxCaracteres": 20,
+    "historicoSemRepetir": 10,
+    "tentativas": 12,
+    "pesos": {
+      "A": 4,
+      "B": 3,
+      "C": 2,
+      "D": 1
+    },
+    "sufixoNomeIgual": " II",
+    "fallback": {
+      "pt": "Peão Errante",
+      "en": "Wandering Pawn"
+    }
+  },
+  "validacaoNomeEscolhido": {
+    "min": 3,
+    "max": 20,
+    "regex": "^[\\p{L}\\p{N}'’ -]+$",
+    "normalizar": "trim + espaços repetidos viram um",
+    "reservados": [
+      "você",
+      "voce",
+      "anfitrião",
+      "anfitriao",
+      "convidado",
+      "adversário",
+      "adversario",
+      "ia",
+      "sistema",
+      "you",
+      "host",
+      "guest",
+      "opponent",
+      "ai",
+      "system",
+      "arcane gambit"
+    ],
+    "filtroPalavroes": "servidor"
+  },
+  "pt": {
+    "formulas": {
+      "A": "{nucleo} {epiteto concordando com o gênero do núcleo}",
+      "B": "{nucleo} {elemento}",
+      "C": "{titulo} {do|da conforme o gênero do objeto} {objeto}",
+      "D": "{peca} de {casa A1..H8}"
+    },
+    "nucleo": "titulos + pecas",
+    "titulos": [
+      {
+        "w": "Soberano",
+        "g": "m"
+      },
+      {
+        "w": "Soberana",
+        "g": "f"
+      },
+      {
+        "w": "Guardião",
+        "g": "m"
+      },
+      {
+        "w": "Guardiã",
+        "g": "f"
+      },
+      {
+        "w": "Mestre",
+        "g": "m"
+      },
+      {
+        "w": "Mestra",
+        "g": "f"
+      },
+      {
+        "w": "Barão",
+        "g": "m"
+      },
+      {
+        "w": "Baronesa",
+        "g": "f"
+      },
+      {
+        "w": "Conde",
+        "g": "m"
+      },
+      {
+        "w": "Condessa",
+        "g": "f"
+      },
+      {
+        "w": "Duque",
+        "g": "m"
+      },
+      {
+        "w": "Duquesa",
+        "g": "f"
+      },
+      {
+        "w": "Arquimago",
+        "g": "m"
+      },
+      {
+        "w": "Arquimaga",
+        "g": "f"
+      },
+      {
+        "w": "Arauto",
+        "g": "m"
+      },
+      {
+        "w": "Cavaleiro",
+        "g": "m"
+      },
+      {
+        "w": "Lorde",
+        "g": "m"
+      },
+      {
+        "w": "Escudeiro",
+        "g": "m"
+      },
+      {
+        "w": "Sentinela",
+        "g": "f"
+      },
+      {
+        "w": "Abadessa",
+        "g": "f"
+      }
+    ],
+    "pecas": [
+      {
+        "w": "Torre",
+        "g": "f"
+      },
+      {
+        "w": "Cavalo",
+        "g": "m"
+      },
+      {
+        "w": "Bispo",
+        "g": "m"
+      },
+      {
+        "w": "Dama",
+        "g": "f"
+      },
+      {
+        "w": "Rei",
+        "g": "m"
+      },
+      {
+        "w": "Rainha",
+        "g": "f"
+      },
+      {
+        "w": "Peão",
+        "g": "m"
+      },
+      {
+        "w": "Alfil",
+        "g": "m"
+      },
+      {
+        "w": "Coroa",
+        "g": "f"
+      },
+      {
+        "w": "Escudo",
+        "g": "m"
+      },
+      {
+        "w": "Corvo",
+        "g": "m"
+      },
+      {
+        "w": "Lança",
+        "g": "f"
+      },
+      {
+        "w": "Estandarte",
+        "g": "m"
+      },
+      {
+        "w": "Grifo",
+        "g": "m"
+      },
+      {
+        "w": "Lobo",
+        "g": "m"
+      },
+      {
+        "w": "Espada",
+        "g": "f"
+      },
+      {
+        "w": "Muralha",
+        "g": "f"
+      },
+      {
+        "w": "Flâmula",
+        "g": "f"
+      }
+    ],
+    "epitetos": [
+      {
+        "m": "Sombrio",
+        "f": "Sombria"
+      },
+      {
+        "inv": "Escarlate"
+      },
+      {
+        "inv": "Errante"
+      },
+      {
+        "m": "Caído",
+        "f": "Caída"
+      },
+      {
+        "m": "Silencioso",
+        "f": "Silenciosa"
+      },
+      {
+        "m": "Arcano",
+        "f": "Arcana"
+      },
+      {
+        "m": "Velado",
+        "f": "Velada"
+      },
+      {
+        "m": "Rubro",
+        "f": "Rubra"
+      },
+      {
+        "inv": "Implacável"
+      },
+      {
+        "inv": "Indomável"
+      },
+      {
+        "m": "Eterno",
+        "f": "Eterna"
+      },
+      {
+        "m": "Esquecido",
+        "f": "Esquecida"
+      },
+      {
+        "m": "Gélido",
+        "f": "Gélida"
+      },
+      {
+        "inv": "Insone"
+      },
+      {
+        "inv": "Fantasma"
+      },
+      {
+        "m": "Dourado",
+        "f": "Dourada"
+      },
+      {
+        "m": "Ferrenho",
+        "f": "Ferrenha"
+      },
+      {
+        "m": "Solitário",
+        "f": "Solitária"
+      }
+    ],
+    "elementos": [
+      "de Ferro",
+      "de Ébano",
+      "de Cinzas",
+      "da Névoa",
+      "de Marfim",
+      "de Pedra",
+      "de Bronze",
+      "do Norte",
+      "da Aurora",
+      "do Crepúsculo",
+      "das Brumas",
+      "de Âmbar",
+      "do Inverno",
+      "da Fronteira",
+      "do Vale",
+      "de Prata",
+      "das Runas",
+      "do Eclipse"
+    ],
+    "objetos": [
+      {
+        "w": "Coroa",
+        "g": "f"
+      },
+      {
+        "w": "Torre",
+        "g": "f"
+      },
+      {
+        "w": "Rei",
+        "g": "m"
+      },
+      {
+        "w": "Rainha",
+        "g": "f"
+      },
+      {
+        "w": "Estandarte",
+        "g": "m"
+      },
+      {
+        "w": "Muralha",
+        "g": "f"
+      },
+      {
+        "w": "Trono",
+        "g": "m"
+      },
+      {
+        "w": "Roque",
+        "g": "m"
+      },
+      {
+        "w": "Gambito",
+        "g": "m"
+      },
+      {
+        "w": "Xeque",
+        "g": "m"
+      },
+      {
+        "w": "Peão",
+        "g": "m"
+      },
+      {
+        "w": "Fianqueto",
+        "g": "m"
+      }
+    ]
+  },
+  "en": {
+    "formulas": {
+      "A": "{epithet} {core}",
+      "B": "{core} of {element}",
+      "C": "{title} of {object}",
+      "D": "{piece} of {square A1..H8}"
+    },
+    "core": "titles + pieces",
+    "titles": [
+      "Sovereign",
+      "Warden",
+      "Herald",
+      "Squire",
+      "Baron",
+      "Baroness",
+      "Count",
+      "Countess",
+      "Duke",
+      "Duchess",
+      "Archmage",
+      "Sentinel",
+      "Lord",
+      "Lady",
+      "Abbess",
+      "Master"
+    ],
+    "pieces": [
+      "Rook",
+      "Knight",
+      "Bishop",
+      "Queen",
+      "King",
+      "Pawn",
+      "Crown",
+      "Shield",
+      "Raven",
+      "Lance",
+      "Banner",
+      "Griffin",
+      "Wolf",
+      "Sword",
+      "Rampart",
+      "Pennant"
+    ],
+    "epithets": [
+      "Silent",
+      "Crimson",
+      "Wandering",
+      "Fallen",
+      "Shadow",
+      "Arcane",
+      "Veiled",
+      "Scarlet",
+      "Relentless",
+      "Untamed",
+      "Eternal",
+      "Forgotten",
+      "Frozen",
+      "Sleepless",
+      "Phantom",
+      "Golden",
+      "Lonely",
+      "Hollow"
+    ],
+    "elements": [
+      "Iron",
+      "Ebony",
+      "Ash",
+      "the Mist",
+      "Ivory",
+      "Stone",
+      "Bronze",
+      "the North",
+      "Dawn",
+      "Dusk",
+      "the Vale",
+      "Silver",
+      "Runes",
+      "the Eclipse",
+      "Amber",
+      "Winter",
+      "the March",
+      "Embers"
+    ],
+    "objects": [
+      "the Crown",
+      "the Throne",
+      "the King",
+      "the Queen",
+      "the Banner",
+      "the Rampart",
+      "the Gambit",
+      "the Castle",
+      "the Pawn",
+      "the Check",
+      "the Tower",
+      "the Gate"
+    ]
+  }
+}

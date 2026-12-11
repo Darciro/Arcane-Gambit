@@ -1,4 +1,3 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -145,6 +144,11 @@ namespace ArcaneGambit.Game
             FxRoot.SetTimeScale(_speed);
             _fxRows.Clear();
             _speedButtons.Clear();
+            if (Phone)
+            {
+                BuildEffectsMobile();
+                return;
+            }
 
             float x = SideX, y = 118f;
             Chip(ref x, ref y, Loc.Get("pg.fx.all"), _effects.Count, _fxGroup == null, () => FilterEffects(null));
@@ -345,10 +349,11 @@ namespace ArcaneGambit.Game
 
         void PoseControls()
         {
-            _loopFace.sprite = _fxLoop ? _boxActive : _box;
+            var off = _toggleOff != null ? _toggleOff : _box;
+            _loopFace.sprite = _fxLoop ? _boxActive : off;
             _loopLabel.color = _fxLoop ? Ui.Cream : Ui.InkText;
             bool reduce = FxSettings.ReduceFlashesAndShakes;
-            _reduceFace.sprite = reduce ? _boxActive : _box;
+            _reduceFace.sprite = reduce ? _boxActive : off;
             _reduceLabel.color = reduce ? Ui.Cream : Ui.InkText;
             foreach (var (face, label, speed) in _speedButtons)
             {
@@ -361,6 +366,11 @@ namespace ArcaneGambit.Game
         void BuildFxDetail()
         {
             if (_fxDetail != null) Destroy(_fxDetail.gameObject);
+            if (Phone)
+            {
+                BuildFxDetailMobile();
+                return;
+            }
             float top = StageY + StageH + 20f, h = H - top - 30f;
             _fxDetail = Ui.Rect(_page, "Detail", StageX, top, StageW, h);
             Panel(_fxDetail, StageW, h);
@@ -930,4 +940,3 @@ namespace ArcaneGambit.Game
         }
     }
 }
-#endif

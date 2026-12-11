@@ -328,6 +328,58 @@ namespace ArcaneGambit.Game
         }
 
         /// <summary>
+        /// A pill outlined in dashes, drawn at its final size (at twice the resolution): dashes cannot be sliced.
+        /// </summary>
+        public static Sprite DashedPill(float w, float h, Color line, float width, float dash, float gap)
+        {
+            string key = $"dash{w}{h}{line}{width}{dash}{gap}";
+            if (s_pills.TryGetValue(key, out var cached) && cached != null) return cached;
+            const int scale = 2;
+            int tw = Mathf.CeilToInt(w * scale), th = Mathf.CeilToInt(h * scale);
+            var tex = new Texture2D(tw, th, TextureFormat.RGBA32, false)
+            {
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp,
+                hideFlags = HideFlags.DontSave,
+            };
+            float r = h * 0.5f - width * 0.5f, straight = Mathf.Max(0f, w - h), left = h * 0.5f, right = left + straight;
+            float cy = h * 0.5f, period = dash + gap, arc = Mathf.PI * r;
+            var pixels = new Color[tw * th];
+            for (int y = 0; y < th; y++)
+                for (int x = 0; x < tw; x++)
+                {
+                    float px = (x + 0.5f) / scale, py = (y + 0.5f) / scale;
+                    float d, s;
+                    if (px < left)
+                    {
+                        float dx = px - left, dy = py - cy;
+                        d = Mathf.Abs(Mathf.Sqrt(dx * dx + dy * dy) - r);
+                        s = straight * 2f + arc + Mathf.Atan2(-dx, -dy) / Mathf.PI * arc;
+                    }
+                    else if (px > right)
+                    {
+                        float dx = px - right, dy = py - cy;
+                        d = Mathf.Abs(Mathf.Sqrt(dx * dx + dy * dy) - r);
+                        s = straight + (Mathf.Atan2(dx, dy) / Mathf.PI) * arc;
+                    }
+                    else
+                    {
+                        bool top = py > cy;
+                        d = Mathf.Abs(Mathf.Abs(py - cy) - r);
+                        s = top ? px - left : straight + arc + (right - px);
+                    }
+                    float a = Mathf.Clamp01(width * 0.5f - d + 0.5f);
+                    if (Mathf.Repeat(s, period) > dash) a = 0f;
+                    pixels[y * tw + x] = new Color(line.r, line.g, line.b, line.a * a);
+                }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            var sprite = Sprite.Create(tex, new Rect(0, 0, tw, th), new Vector2(0.5f, 0.5f), 100f * scale);
+            s_pills[key] = sprite;
+            return sprite;
+        }
+
+        /// <summary>
         /// The stretched center is only 2 texels wide, so bilinear filtering bleeds the inner line into it as a soft
         /// vignette; <paramref name="solid"/> slices one fill texel further in to keep the center flat.
         /// </summary>

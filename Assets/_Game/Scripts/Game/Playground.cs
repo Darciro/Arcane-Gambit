@@ -1,4 +1,3 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
 using System;
 using System.Collections.Generic;
 using ArcaneGambit.FX;
@@ -17,7 +16,8 @@ namespace ArcaneGambit.Game
     /// <summary>
     /// The development bench of the Playground design doc: every card, sound and FX cue of the game, each with its
     /// file name. It only shows and plays; card data, saved volumes and the player's options are left as they were.
-    /// Laid out once on the 1920 x 1080 board, whatever the screen.
+    /// Laid out once on the 1920 x 1080 board, whatever the screen; on Android, PlaygroundMobile.cs lays it out on
+    /// the 844 x 390 phone boards instead.
     /// </summary>
     public sealed partial class Playground : MonoBehaviour
     {
@@ -26,8 +26,9 @@ namespace ArcaneGambit.Game
         const float W = 1920f, H = 1080f, CanvasDistance = 10f;
         const float SideX = 40f, SideW = 260f, ContentTop = 120f, FilterH = 44f, FilterStep = 50f;
         const float PanelX = 1373f, PanelW = 507f, PanelH = 930f;
-        const float GridX = 330f, GridW = 1020f, GridCard = 0.59f, GridPitchX = 168f, GridPitchY = 232f, GridPad = 16f;
-        const int GridColumns = 6, WaveBars = 64;
+        const float GridX = 330f, GridW = 580f, GridCard = 0.5f, GridPitchX = 142f, GridPitchY = 196f, GridPad = 12f;
+        const float InspectX = 930f, InspectW = 950f, InspectH = 932f, InspectScale = 2.15f;
+        const int GridColumns = 4, WaveBars = 64;
         const float TableX = 330f, TableW = 1022f, RowH = 55f, GroupH = 52f;
         static readonly Color Faded = new Color(0.6f, 0.53f, 0.42f);
         static readonly string FadedHex = "#" + ColorUtility.ToHtmlStringRGB(Faded);
@@ -205,10 +206,11 @@ namespace ArcaneGambit.Game
             // and everything else on a HUD canvas above it.
             var world = CreateCanvas("World Canvas", _fx != null ? _fx.WorldCamera : camera, FxLayers.Board, FxLayers.World);
             Ui.Stretch(Ui.Image(world, "Background", Ui.Art("Background"), 0, 0, 0, 0).rectTransform);
-            _world = Centered(world);
+            var size = Phone ? UiProfile.MobileArea : new Vector2(W, H);
+            _world = Centered(world, size);
             var hud = CreateCanvas("Canvas", _fx != null ? _fx.HudCamera : camera, FxLayers.Hud, FxLayers.Ui);
             _hudCanvas = hud;
-            _hud = Centered(hud);
+            _hud = Centered(hud, size);
             BuildHeader(_hud);
         }
 
@@ -221,13 +223,13 @@ namespace ArcaneGambit.Game
             canvas.worldCamera = camera;
             canvas.planeDistance = CanvasDistance;
             canvas.sortingLayerName = sortingLayer;
-            UiProfile.Apply(go.GetComponent<CanvasScaler>(), UiSize.Medium);
+            UiProfile.Apply(go.GetComponent<CanvasScaler>(), Phone ? UiSize.Mobile : UiSize.Medium);
             return (RectTransform)go.transform;
         }
 
-        static RectTransform Centered(RectTransform canvas)
+        static RectTransform Centered(RectTransform canvas, Vector2 size)
         {
-            var stage = Ui.Rect(canvas, "Stage", 0, 0, W, H);
+            var stage = Ui.Rect(canvas, "Stage", 0, 0, size.x, size.y);
             stage.anchorMin = stage.anchorMax = stage.pivot = new Vector2(0.5f, 0.5f);
             stage.anchoredPosition = Vector2.zero;
             return stage;
@@ -235,6 +237,11 @@ namespace ArcaneGambit.Game
 
         void BuildHeader(RectTransform stage)
         {
+            if (Phone)
+            {
+                BuildHeaderMobile(stage);
+                return;
+            }
             var back = Ui.Sliced(stage, "Back", _box, 40f, 25f, 98f, 45f, raycast: true);
             Ui.MakeButton(back, Back);
             Ui.Chevron(back.transform, 20f, 22.5f, 9f, -1, Ui.InkText);
@@ -291,12 +298,15 @@ namespace ArcaneGambit.Game
         {
             if (_page != null) Destroy(_page.gameObject);
             if (_worldPage != null) Destroy(_worldPage.gameObject);
-            _page = Ui.Rect(_hud, "Page", 0f, 0f, W, H);
-            _worldPage = Ui.Rect(_world, "Page", 0f, 0f, W, H);
+            var size = _hud.sizeDelta;
+            _page = Ui.Rect(_hud, "Page", 0f, 0f, size.x, size.y);
+            _worldPage = Ui.Rect(_world, "Page", 0f, 0f, size.x, size.y);
             _cardOutlines.Clear();
             _soundRows.Clear();
             _cardDetail = _soundDetail = null;
             _wave = null;
+            if (_fxSheet != null) Destroy(_fxSheet.gameObject);
+            _fxSheet = null;
             switch (s_tab)
             {
                 case Tab.Cards: BuildCards(); break;
@@ -307,6 +317,11 @@ namespace ArcaneGambit.Game
 
         void BuildCards()
         {
+            if (Phone)
+            {
+                BuildCardsMobile();
+                return;
+            }
             Ui.Label(_page, Loc.Get("pg.cards.kind"), SideX, 128f, SideW);
             float y = 156f;
             SideButton(_page, y, Loc.Get("pg.cards.all"), _cards.Count, _kind == null, null, () => FilterCards(null));
@@ -333,8 +348,8 @@ namespace ArcaneGambit.Game
                 var shadow = Ui.Sliced(cell, "Shadow", Ui.Art("Card_Shadow"), -10f, 3f, cw + 20f, ch + 16f);
                 shadow.color = new Color(1f, 1f, 1f, 0.45f);
                 Ui.Card(cell, CardCatalog.Get(id), GridCard);
-                var outline = Ui.Sliced(cell, "Selected", Ui.Pill(new Color(1f, 1f, 1f, 0f), Ui.Rubric, 10, 2.5f),
-                    -9f, -9f, cw + 18f, ch + 18f);
+                var outline = Ui.Sliced(cell, "Selected", Ui.Pill(new Color(1f, 1f, 1f, 0f), Ui.Rubric, 10, 4f),
+                    -10f, -10f, cw + 20f, ch + 20f);
                 outline.enabled = id == _card;
                 _cardOutlines[id] = outline;
                 var button = cell.gameObject.AddComponent<Button>();
@@ -342,6 +357,24 @@ namespace ArcaneGambit.Game
                 button.onClick.AddListener(() => SelectCard(id));
             }
             BuildCardDetail();
+        }
+
+        List<CardId> ShownCards() => _kind == null ? _cards : _cards.FindAll(id => CardCatalog.Get(id).Kind == _kind);
+
+        string CardPosition()
+        {
+            var shown = ShownCards();
+            int index = shown.IndexOf(_card);
+            return index < 0 ? Loc.Get("pg.cards.outside") : Loc.Format("pg.cards.position", index + 1, shown.Count);
+        }
+
+        void StepCard(int direction)
+        {
+            var shown = ShownCards();
+            if (shown.Count == 0) return;
+            int index = shown.IndexOf(_card);
+            index = index < 0 ? 0 : (index + direction + shown.Count) % shown.Count;
+            SelectCard(shown[index]);
         }
 
         void FilterCards(CardKind? kind)
@@ -360,70 +393,97 @@ namespace ArcaneGambit.Game
         void BuildCardDetail()
         {
             if (_cardDetail != null) Destroy(_cardDetail.gameObject);
-            _cardDetail = Ui.Rect(_page, "Detail", PanelX, ContentTop, PanelW, PanelH);
-            Panel(_cardDetail, PanelW, PanelH);
+            if (Phone)
+            {
+                BuildCardDetailMobile();
+                return;
+            }
+            // The selected card at reading size beside its column; the arrows walk the active filter without the grid.
+            const float pad = 24f, top = 22f, gap = 30f;
+            _cardDetail = Ui.Rect(_page, "Detail", InspectX, ContentTop, InspectW, InspectH);
+            Panel(_cardDetail, InspectW, InspectH);
             var info = CardCatalog.Get(_card);
 
-            const float scale = 1.1f;
-            float cw = Ui.CardWidth * scale, ch = Ui.CardHeight * scale, cx = (PanelW - cw) * 0.5f, top = 34f;
-            var shadow = Ui.Sliced(_cardDetail, "Shadow", Ui.Art("Card_Shadow"), cx - 18f, top + 4f, cw + 36f, ch + 30f);
-            shadow.color = new Color(1f, 1f, 1f, 0.7f);
-            var holder = Ui.Rect(_cardDetail, "Card", cx, top, cw, ch);
-            Ui.Card(holder, info, scale);
+            float cw = Ui.CardWidth * InspectScale, ch = Ui.CardHeight * InspectScale, cy = (InspectH - ch) * 0.5f;
+            var shadow = Ui.Sliced(_cardDetail, "Shadow", Ui.Art("Card_Shadow"), pad - 24f, cy + 6f, cw + 48f, ch + 44f);
+            shadow.color = new Color(1f, 1f, 1f, 0.75f);
+            Ui.Card(Ui.Rect(_cardDetail, "Card", pad, cy, cw, ch), info, InspectScale);
 
-            float y = top + ch + 26f;
-            Text(_cardDetail, Loc.CardName(_card), Ui.TitleFont, 28f, Ui.InkText, 26f, y, PanelW - 52f, 36f);
-            y += 40f;
+            float x = pad + cw + gap, w = InspectW - pad - x;
+            var position = Ui.Label(_cardDetail, CardPosition(), x, top, w - 104f, 44f, TextAlignmentOptions.MidlineLeft);
+            position.fontSize = 14f;
+            foreach (int direction in new[] { -1, 1 })
+            {
+                int dir = direction;
+                var button = Ui.IconButton(_cardDetail, x + w - (dir < 0 ? 96f : 44f), top, () => StepCard(dir));
+                Ui.Chevron(button.transform, 22f, 22f, 10f, dir, Ui.Ink);
+            }
+
+            float y = top + 44f + 18f;
+            y = Para(_cardDetail, Loc.CardName(_card), Ui.TitleFont, 32f, Ui.InkText, x, y, w) + 8f;
             string cost = info.CostUndefined ? Loc.Format("pg.cards.costUndefined", Loc.CardType(info))
                 : Loc.Format("pg.cards.cost", Loc.CardType(info),
                     info.MinCost < info.Cost ? Ui.Roman(info.MinCost) + "–" + Ui.Roman(info.Cost) : Ui.Roman(info.Cost));
-            Text(_cardDetail, cost, Ui.BodyFont, 18f, Ui.InkBody, 26f, y, PanelW - 52f, 26f);
-            y += 28f;
+            y = Para(_cardDetail, cost, Ui.BodyFont, 18f, Ui.InkBody, x, y, w) + 8f;
             var art = Ui.Art("Card_" + _card);
-            var (name, ext, folder) = FileOf(art != null ? art.texture : null, "Card_" + _card, ".png", "Resources/Art");
-            Text(_cardDetail, FileLabel(name, ext), Ui.BodyFont, 18f, Ui.InkText, 26f, y, PanelW - 52f, 26f);
-            y += 24f;
-            Text(_cardDetail, folder, Ui.ItalicFont, 14f, Faded, 26f, y, PanelW - 52f, 22f);
-            y += 34f;
+            var (name, ext, _) = FileOf(art != null ? art.texture : null, "Card_" + _card, ".png", "Resources/Art");
+            var file = Text(_cardDetail, FileLabel(name, ext), Ui.BodyFont, 17f, Ui.InkText, x, y, w, 22f);
+            file.textWrappingMode = TextWrappingModes.NoWrap;
+            file.overflowMode = TextOverflowModes.Ellipsis;
+            y += 22f + 22f;
 
-            var heading = Ui.Label(_cardDetail, Loc.Get("pg.cards.onPlay"), 26f, y, PanelW - 52f);
-            heading.textWrappingMode = TextWrappingModes.NoWrap;
-            float ruleX = 26f + heading.GetPreferredValues(heading.text).x + 12f;
-            Ui.Line(_cardDetail, ruleX, y + 10f, PanelW - 26f - ruleX, 1f, 0.5f);
-            y += 30f;
+            var heading = Ui.Label(_cardDetail, Loc.Get("pg.cards.onPlay"), x, y, w);
+            heading.fontSize = 14f;
+            y += 22f + 8f;
+            Ui.Line(_cardDetail, x, y, w, 1f, 0.35f);
 
-            var scroll = Ui.Scroll(_cardDetail, 18f, y, PanelW - 36f, PanelH - y - 16f);
+            var scroll = Ui.Scroll(_cardDetail, x, y + 1f, w + 18f, InspectH - top - y - 1f);
             var content = scroll.content;
-            float rowY = 0f, rowW = PanelW - 36f - 18f;
+            float rowY = 0f;
             foreach (var cue in CardCues(_card))
             {
                 var entry = _effects.Find(e => !e.Transition && e.Cue == cue);
                 if (entry == null) continue;
                 var c = cue;
-                LinkRow(content, rowY, rowW, PlayerName(entry), ".prefab", Loc.Format("pg.cards.effect", CueEvent(cue)),
+                LinkRow(content, rowY, w, PlayerName(entry), ".prefab", Loc.Format("pg.cards.effect", CueEvent(cue)),
                     entry.Asset != null ? entry.Asset.Tier : (FxTier?)null, entry.Playable, () => OpenEffect(c, _card));
-                rowY += 52f;
+                rowY += LinkH;
             }
             foreach (var sound in CardSounds(_card))
             {
                 var s = sound;
-                LinkRow(content, rowY, rowW, s.Name, s.Ext, Loc.Format("pg.cards.sound", s.Event), null, s.Clip != null,
+                LinkRow(content, rowY, w, s.Name, s.Ext, Loc.Format("pg.cards.sound", s.Event), SoundTier(s), s.Clip != null,
                     () => PlaySound(s));
-                rowY += 52f;
+                rowY += LinkH;
             }
             content.sizeDelta = new Vector2(0f, rowY);
         }
 
+        const float LinkH = 58f;
+
+        // The effect's tier rides on the description line, right after its text.
         void LinkRow(RectTransform parent, float y, float w, string name, string ext, string sub, FxTier? tier,
             bool playable, UnityAction play)
         {
-            var row = Ui.Rect(parent, name, 0f, y, w, 52f);
-            PlayButton(row, 4f, 7f, 38f, playable ? play : null);
-            Text(row, FileLabel(name, ext), Ui.BodyFont, 18f, Ui.InkText, 54f, 3f, w - 170f, 26f).overflowMode =
-                TextOverflowModes.Ellipsis;
-            Text(row, sub, Ui.BodyFont, 14.5f, Ui.InkBody, 54f, 26f, w - 170f, 22f);
-            if (tier is FxTier t) TierPill(row, t, w - 4f, 14f);
-            Ui.Line(row, 0f, 51f, w, 1f, 0.18f);
+            var row = Ui.Rect(parent, name, 0f, y, w, LinkH);
+            PlayButton(row, 0f, 9f, 40f, playable ? play : null);
+            const float x = 52f;
+            var file = Text(row, FileLabel(name, ext), Ui.BodyFont, 17f, Ui.InkText, x, 6f, w - x, 22f);
+            file.textWrappingMode = TextWrappingModes.NoWrap;
+            file.overflowMode = TextOverflowModes.Ellipsis;
+            var desc = Text(row, sub, Ui.BodyFont, 14.5f, Ui.InkBody, x, 30f, w - x, 22f, TextAlignmentOptions.MidlineLeft);
+            desc.textWrappingMode = TextWrappingModes.NoWrap;
+            desc.overflowMode = TextOverflowModes.Ellipsis;
+            if (tier is FxTier t)
+            {
+                var pill = TierPill(row, t, 0f, 29f);
+                float room = w - x - pill.sizeDelta.x - 8f;
+                float used = Mathf.Min(desc.GetPreferredValues(sub).x, room);
+                desc.rectTransform.sizeDelta = new Vector2(used, 22f);
+                pill.anchoredPosition = new Vector2(x + used + 8f, pill.anchoredPosition.y);
+            }
+            Ui.Dashed(row, new Vector2(0f, -LinkH + 0.5f), new Vector2(w, -LinkH + 0.5f),
+                new Color(Ui.Ink.r, Ui.Ink.g, Ui.Ink.b, 0.45f), 1f, 1f, 2f);
         }
 
         void OpenEffect(FxCueId cue, CardId card)
@@ -464,9 +524,11 @@ namespace ArcaneGambit.Game
             {
                 case CardId.CrossbowVolley:
                 case CardId.SiegeOrder:
+                case CardId.FrontalShot:
                     cues.Add(FxCueId.CrossbowVolley);
                     cues.Add(FxCueId.Capture);
                     break;
+                case CardId.FrontalAssault: cues.Add(FxCueId.Capture); break;
                 case CardId.Fireball:
                     cues.AddRange(new[] { FxCueId.FireballCast, FxCueId.FireballShot, FxCueId.FireballHit, FxCueId.FireballBlocked });
                     break;
@@ -478,12 +540,20 @@ namespace ArcaneGambit.Game
                 case CardId.ImprovisedPalisade:
                 case CardId.AntiCavalryStakes:
                 case CardId.ShallowDitch:
+                case CardId.Campfire:
                     cues.Add(FxCueId.Fortify);
                     break;
                 case CardId.ForcedMarch:
                 case CardId.CavalryFeint:
                 case CardId.CoordinatedAdvance:
                 case CardId.LineSwap:
+                case CardId.FlankManeuver:
+                case CardId.MountedPatrol:
+                case CardId.ColumnMarch:
+                case CardId.AdvanceSignal:
+                case CardId.RoyalEscort:
+                case CardId.TranspositionRitual:
+                case CardId.FieldRam:
                     cues.Add(FxCueId.QuickMove);
                     break;
                 case CardId.RaiseShields:
@@ -574,6 +644,11 @@ namespace ArcaneGambit.Game
 
         void BuildSounds()
         {
+            if (Phone)
+            {
+                BuildSoundsMobile();
+                return;
+            }
             Ui.Label(_page, Loc.Get("pg.sounds.group"), SideX, 128f, SideW);
             float y = 156f;
             SideButton(_page, y, Loc.Get("pg.sounds.all"), _sounds.Count, _soundGroup == null, null, () => FilterSounds(null));
@@ -692,12 +767,24 @@ namespace ArcaneGambit.Game
             _voice.Play();
         }
 
+        FxTier? SoundTier(SoundEntry entry)
+        {
+            if (!_soundCues.TryGetValue(entry, out var cue)) return null;
+            var fx = _effects.Find(e => !e.Transition && e.Cue == cue);
+            return fx != null && fx.Asset != null ? fx.Asset.Tier : (FxTier?)null;
+        }
+
         void BuildSoundDetail()
         {
             if (_soundDetail != null) Destroy(_soundDetail.gameObject);
-            _soundDetail = Ui.Rect(_page, "Detail", PanelX, ContentTop, PanelW, PanelH);
             _wave = null;
             _waveShown = -1;
+            if (Phone)
+            {
+                BuildSoundDetailMobile();
+                return;
+            }
+            _soundDetail = Ui.Rect(_page, "Detail", PanelX, ContentTop, PanelW, PanelH);
             Panel(_soundDetail, PanelW, PanelH);
             const float pad = 26f, inner = PanelW - pad * 2f;
             Ui.Label(_soundDetail, Loc.Get("pg.sounds.selected"), pad, 28f, inner);
@@ -786,7 +873,7 @@ namespace ArcaneGambit.Game
         void PoseRepeat()
         {
             if (_repeatFace == null) return;
-            _repeatFace.sprite = _soundLoop ? _boxActive : _box;
+            _repeatFace.sprite = _soundLoop ? _boxActive : _toggleOff != null ? _toggleOff : _box;
             _repeatLabel.color = _soundLoop ? Ui.Cream : Ui.InkText;
         }
 
@@ -941,6 +1028,16 @@ namespace ArcaneGambit.Game
             float y, float w, float h, TextAlignmentOptions align = TextAlignmentOptions.TopLeft) =>
             Ui.Text(parent, text, font, size, color, x, y, w, h, align);
 
+        /// <summary>A wrapped paragraph sized to its text; returns the y below it.</summary>
+        static float Para(Transform parent, string text, TMP_FontAsset font, float size, Color color, float x, float y,
+            float w)
+        {
+            var tmp = Text(parent, text, font, size, color, x, y, w, 0f);
+            float h = tmp.GetPreferredValues(text, w, 0f).y;
+            tmp.rectTransform.sizeDelta = new Vector2(w, h);
+            return y + h;
+        }
+
         static string FileLabel(string name, string ext) =>
             string.IsNullOrEmpty(ext) ? name : $"{name}<color={FadedHex}>{ext}</color>";
 
@@ -989,4 +1086,3 @@ namespace ArcaneGambit.Game
         }
     }
 }
-#endif

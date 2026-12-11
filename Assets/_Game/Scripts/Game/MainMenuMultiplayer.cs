@@ -24,6 +24,7 @@ namespace ArcaneGambit.Game
         static readonly Color Vellum = new Color(1f, 0.98f, 0.933f, 0.4f);
         static readonly Color FutureChip = new Color(0.839f, 0.761f, 0.608f);
         static readonly Color SoftInk = new Color(0.231f, 0.165f, 0.102f, 0.45f);
+        static readonly Color RedrawFace = new Color(0.925f, 0.875f, 0.769f, 0.75f);
         static readonly float[] ShakeKeys = { 0f, -8f, 7f, -5f, 3f, 0f };
 
         MpScreen _mp;
@@ -75,6 +76,7 @@ namespace ArcaneGambit.Game
         void OnDestroy()
         {
             if (_net != null) _net.Changed -= OnNetChanged;
+            CareerStore.Changed -= OnCareerChanged;
         }
 
         void Show(MpScreen screen)
@@ -486,7 +488,7 @@ namespace ArcaneGambit.Game
 
         void BuildRoom()
         {
-            const float w = 1240f, h = 933f, x = 52f, inner = w - 104f;
+            const float w = 1240f, h = 971f, x = 52f, inner = w - 104f;
             bool host = _net.IsHost;
             var state = _net.State;
             bool counting = state == NetState.Countdown;
@@ -503,20 +505,21 @@ namespace ArcaneGambit.Game
 
             CodeBox(panel, x, 146f, inner, host);
 
-            const float cardWidth = (inner - 120f) * 0.5f, cardY = 340f, cardHeight = 273f;
-            Commander(panel, x, cardY, cardWidth, cardHeight, Loc.Get("ui.mp.room.you"), Loc.Get("ui.mp.room.youName"),
-                _net.LocalSide, mine: true);
+            const float cardWidth = (inner - 120f) * 0.5f, cardY = 340f, cardHeight = 311f;
+            Commander(panel, x, cardY, cardWidth, cardHeight,
+                Loc.Get(GameSettings.Current.ChosenName ? "ui.mp.room.youChosen" : "ui.mp.room.youDrawn"), _net.LocalName,
+                _net.LocalSide, CareerStore.Level, mine: true);
             var vs = Ui.Rect(panel, "Versus", x + cardWidth, cardY, 120f, cardHeight);
-            Ui.Image(vs, "Emblem", Ui.Art("Emblem_Versus"), 18f, 81f, 84f, 84f);
-            Ui.Text(vs, Loc.Get("ui.mp.room.versus"), Ui.ItalicFont, 20f, Ui.InkSoft, 0f, 167f, 120f, 28f, TextAlignmentOptions.Top);
+            Ui.Image(vs, "Emblem", Ui.Art("Emblem_Versus"), 18f, 100f, 84f, 84f);
+            Ui.Text(vs, Loc.Get("ui.mp.room.versus"), Ui.ItalicFont, 20f, Ui.InkSoft, 0f, 186f, 120f, 28f, TextAlignmentOptions.Top);
             float oppX = x + cardWidth + 120f;
             if (present)
                 Commander(panel, oppX, cardY, cardWidth, cardHeight, Loc.Get(host ? "ui.mp.room.opponent" : "ui.mp.room.host"),
-                    Loc.Get("ui.mp.room.commander"), _net.LocalSide.Other(), mine: false);
+                    OpponentName, _net.LocalSide.Other(), _net.OpponentLevel, mine: false);
             else Vacant(panel, oppX, cardY, cardWidth, cardHeight);
 
-            Settings(panel, x, 633f, inner, host, counting);
-            Bar(panel, x, 816f, inner, host, state, present);
+            Settings(panel, x, 671f, inner, host, counting);
+            Bar(panel, x, 854f, inner, host, state, present);
 
             if (_confirmLeave) ConfirmLeave(panel, w, h, host);
         }
@@ -555,7 +558,7 @@ namespace ArcaneGambit.Game
                         if (g != face) g.color = Ui.Parchment;
                 }
             }
-            Ui.Text(box, Loc.Get(host ? "ui.mp.room.hostNote" : "ui.mp.room.guestNote"), Ui.ItalicFont, 17f, Ui.InkBody,
+            Ui.Text(box, Loc.Format(host ? "ui.mp.room.hostNote" : "ui.mp.room.guestNote", OpponentName), Ui.ItalicFont, 17f, Ui.InkBody,
                 24f, 132f, w - 48f, 24f);
         }
 
@@ -572,14 +575,17 @@ namespace ArcaneGambit.Game
             Rebuild();
         }
 
-        void Commander(RectTransform panel, float x, float y, float w, float h, string label, string name, Side side, bool mine)
+        void Commander(RectTransform panel, float x, float y, float w, float h, string label, string name, Side side,
+            int level, bool mine)
         {
             var card = Ui.Sliced(panel, "Commander", Ui.Boxed(Vellum, mine ? Ui.Rubric : Ui.Ink), x, y, w, h).rectTransform;
             CardHeader(card, label, w);
             Ui.Image(card, "Seal", Ui.UnitArt(UnitType.Sovereign, side), (w - 92f) * 0.5f, 48f, 92f, 92f);
-            CardTitle(card, name, Ui.InkText, w);
-            Ui.Text(card, Loc.Army(side), Ui.ItalicFont, 19f, Ui.InkBody, 0f, 184f, w, 26f, TextAlignmentOptions.Top);
-            var chip = Chip(card, Loc.Get("ui.mp.room.ready"), 0f, 222f, Ui.Ink, Ui.Parchment, "Icon_Check");
+            CardTitle(card, Marked(name), Ui.InkText, w);
+            if (mine && !GameSettings.Current.ChosenName) RedrawButton(card, w - 10f - 44f, 10f, 44f, 24f);
+            if (level > 0) CareerUi.RankLine(card, level, 0f, 186f, w, 32f, 18f, 8f);
+            Ui.Text(card, Loc.Army(side), Ui.ItalicFont, 19f, Ui.InkBody, 0f, 222f, w, 26f, TextAlignmentOptions.Top);
+            var chip = Chip(card, Loc.Get("ui.mp.room.ready"), 0f, 260f, Ui.Ink, Ui.Parchment, "Icon_Check");
             chip.anchoredPosition = new Vector2((w - chip.sizeDelta.x) * 0.5f, chip.anchoredPosition.y);
         }
 
@@ -607,6 +613,24 @@ namespace ArcaneGambit.Game
         static void CardTitle(RectTransform card, string name, Color color, float w) =>
             Ui.Text(card, name, Ui.TitleFont, 30f, color, 0f, 148f, w, 36f, TextAlignmentOptions.Top).textWrappingMode =
                 TextWrappingModes.NoWrap;
+
+        string OpponentName => _net.OpponentName ?? Loc.Get("ui.mp.room.commander");
+
+        // The " II" of a repeated name is set apart in red, as in the design's waiting room.
+        static string Marked(string name)
+        {
+            string suffix = WarNames.Suffix;
+            if (name == null || !name.EndsWith(suffix, System.StringComparison.Ordinal)) return name;
+            return name.Substring(0, name.Length - suffix.Length) + $"<color={Ui.ToHex(Ui.Rubric)}>{suffix}</color>";
+        }
+
+        void RedrawButton(RectTransform parent, float x, float y, float size, float icon)
+        {
+            var face = Ui.Sliced(parent, "Redraw", Ui.Boxed(RedrawFace, Ui.Ink), x, y, size, size, raycast: true);
+            Ui.Image(face.transform, "Icon", Ui.Art("Icon_Dice"), (size - icon) * 0.5f, (size - icon) * 0.5f, icon, icon)
+                .color = Ui.Ink;
+            SetEnabled(Ui.MakeButton(face, _net.Redraw), _net.CanRedraw);
+        }
 
         void Settings(RectTransform panel, float x, float y, float w, bool host, bool counting)
         {
@@ -684,7 +708,7 @@ namespace ArcaneGambit.Game
             }
             _shownCount = -1;
             if (_noticeUntil > Time.unscaledTime && _roomNotice != null)
-                IconLine(status, "Icon_Alert", Loc.Get(_roomNotice), Ui.BodyFont, 23f, Ui.Rubric, sw, h);
+                IconLine(status, "Icon_Alert", Loc.Format(_roomNotice, _net.DepartedName), Ui.BodyFont, 23f, Ui.Rubric, sw, h);
             else if (!host) IconLine(status, "Icon_Hourglass", Loc.Get("ui.mp.room.waitHost"), Ui.BodyFont, 23f, Ui.InkText, sw, h, dots: true);
             else if (!present) IconLine(status, "Icon_Hourglass", Loc.Get("ui.mp.room.waitOpponent"), Ui.BodyFont, 23f, Ui.InkText, sw, h, dots: true);
             else Ui.Text(status, Loc.Get("ui.mp.room.bothReady"), Ui.BodyFont, 23f, Ui.InkText, 0f, 0f, sw, h,
@@ -1014,15 +1038,15 @@ namespace ArcaneGambit.Game
 
             const float versus = 46f, cardHeight = 168f;
             float cardWidth = (rightWidth - versus) * 0.5f, oppX = rightX + cardWidth + versus;
-            CommanderMobile(stage, rightX, top, cardWidth, cardHeight, Loc.Get("ui.mp.room.you"),
-                Loc.Get("ui.mp.room.youName"), _net.LocalSide, true);
+            CommanderMobile(stage, rightX, top, cardWidth, cardHeight, Loc.Get("ui.mp.room.you"), _net.LocalName,
+                _net.LocalSide, CareerStore.Level, true);
             Ui.Image(stage, "Emblem", Ui.Art("Emblem_Versus"), rightX + cardWidth + 5f, top + 50f, 36f, 36f);
             Ui.Text(stage, Loc.Get("ui.mp.room.versus"), Ui.ItalicFont, 13f, Ui.InkSoft, rightX + cardWidth, top + 90f, versus,
                 18f, TextAlignmentOptions.Top);
             if (present)
                 CommanderMobile(stage, oppX, top, cardWidth, cardHeight,
-                    Loc.Get(host ? "ui.mp.room.opponent" : "ui.mp.room.host"), Loc.Get("ui.mp.room.commander"),
-                    _net.LocalSide.Other(), false);
+                    Loc.Get(host ? "ui.mp.room.opponent" : "ui.mp.room.host"), OpponentName, _net.LocalSide.Other(),
+                    _net.OpponentLevel, false);
             else VacantMobile(stage, oppX, top, cardWidth, cardHeight);
 
             StatusMobile(stage, rightX, top + cardHeight + 12f, rightWidth, 52f, host, counting);
@@ -1084,7 +1108,7 @@ namespace ArcaneGambit.Game
                     face.color = Ui.Ink;
                 }
             }
-            string note = Loc.Get(host ? "ui.mp.room.hostNote" : "ui.mp.room.guestNote");
+            string note = Loc.Format(host ? "ui.mp.room.hostNote" : "ui.mp.room.guestNote", OpponentName);
             if (copied) note = $"<color={Ui.ToHex(Ui.Rubric)}>{Loc.Get("ui.mp.room.copied")}</color> · " + note;
             Ui.Text(box, note, Ui.ItalicFont, 13.5f, Ui.InkBody, pad, 86f, w - pad * 2f, 20f).textWrappingMode =
                 TextWrappingModes.NoWrap;
@@ -1141,15 +1165,17 @@ namespace ArcaneGambit.Game
         }
 
         void CommanderMobile(RectTransform parent, float x, float y, float w, float h, string label, string name, Side side,
-            bool mine)
+            int level, bool mine)
         {
             var card = Ui.Sliced(parent, "Commander", Ui.Boxed(Vellum, mine ? Ui.Rubric : Ui.Ink), x, y, w, h).rectTransform;
             CardHeaderMobile(card, label, w);
-            Ui.Image(card, "Seal", Ui.UnitArt(UnitType.Sovereign, side), (w - 56f) * 0.5f, 28f, 56f, 56f);
-            CardTitleMobile(card, name, Ui.InkText, w);
-            Ui.Text(card, Loc.Army(side), Ui.ItalicFont, 13.5f, Ui.InkBody, 4f, 110f, w - 8f, 18f, TextAlignmentOptions.Top)
+            Ui.Image(card, "Seal", Ui.UnitArt(UnitType.Sovereign, side), (w - 48f) * 0.5f, 26f, 48f, 48f);
+            CardTitleMobile(card, Marked(name), Ui.InkText, w, 76f);
+            if (mine && !GameSettings.Current.ChosenName) RedrawButton(card, w - 6f - 34f, 28f, 34f, 20f);
+            if (level > 0) CareerUi.RankLine(card, level, 4f, 100f, w - 8f, 18f, 12f, 5f);
+            Ui.Text(card, Loc.Army(side), Ui.ItalicFont, 13.5f, Ui.InkBody, 4f, 119f, w - 8f, 18f, TextAlignmentOptions.Top)
                 .textWrappingMode = TextWrappingModes.NoWrap;
-            var chip = Chip(card, Loc.Get("ui.mp.room.ready"), 0f, 134f, Ui.Ink, Ui.Parchment, "Icon_Check", 24f, 12f);
+            var chip = Chip(card, Loc.Get("ui.mp.room.ready"), 0f, 139f, Ui.Ink, Ui.Parchment, "Icon_Check", 24f, 12f);
             chip.anchoredPosition = new Vector2((w - chip.sizeDelta.x) * 0.5f, chip.anchoredPosition.y);
         }
 
@@ -1176,9 +1202,9 @@ namespace ArcaneGambit.Game
             text.characterSpacing = 10f;
         }
 
-        static void CardTitleMobile(RectTransform card, string name, Color color, float w)
+        static void CardTitleMobile(RectTransform card, string name, Color color, float w, float y = 86f)
         {
-            var title = Ui.Text(card, name, Ui.TitleFont, 19f, color, 4f, 86f, w - 8f, 24f, TextAlignmentOptions.Top);
+            var title = Ui.Text(card, name, Ui.TitleFont, 19f, color, 4f, y, w - 8f, 24f, TextAlignmentOptions.Top);
             title.textWrappingMode = TextWrappingModes.NoWrap;
             title.enableAutoSizing = true;
             title.fontSizeMin = 13f;
@@ -1202,7 +1228,7 @@ namespace ArcaneGambit.Game
             }
             _shownCount = -1;
             if (_noticeUntil > Time.unscaledTime && _roomNotice != null)
-                IconLine(line, "Icon_Alert", Loc.Get(_roomNotice), Ui.BodyFont, 15f, Ui.Rubric, sw, h);
+                IconLine(line, "Icon_Alert", Loc.Format(_roomNotice, _net.DepartedName), Ui.BodyFont, 15f, Ui.Rubric, sw, h);
             else if (!host)
                 IconLine(line, "Icon_Hourglass", Loc.Get("ui.mp.room.waitHost"), Ui.BodyFont, 15f, Ui.InkText, sw, h, dots: true);
             else if (!_net.OpponentPresent)

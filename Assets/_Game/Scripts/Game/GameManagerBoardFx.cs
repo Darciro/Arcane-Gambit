@@ -127,7 +127,7 @@ namespace ArcaneGambit.Game
                 case LogKind.CaptureDeclared when e.Card == CardId.Fireball:
                     FireballCast(e.From, e.To);
                     break;
-                case LogKind.CaptureDeclared when e.Card == CardId.CrossbowVolley || e.Card == CardId.SiegeOrder:
+                case LogKind.CaptureDeclared when e.Card is CardId.CrossbowVolley or CardId.SiegeOrder or CardId.FrontalShot:
                     _volley = (e.From, e.To);
                     break;
                 case LogKind.UnitCaptured when _volley != null && e.To == _volley.Value.target:

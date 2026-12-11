@@ -57,6 +57,8 @@ namespace ArcaneGambit.Rules
         public bool HasHorseshoes { get; set; }
         public bool HasLance { get; set; }
         public bool HasBanner { get; set; }
+        /// <summary>Its next card shot ignores the target's ranged protection (Piercing Bolts).</summary>
+        public bool HasPiercing { get; set; }
 
         /// <summary>A Cavalry that just made a non-capturing jump may take its horseshoe step.</summary>
         public bool Jumped { get; internal set; }
@@ -73,10 +75,20 @@ namespace ArcaneGambit.Rules
     {
         public Side Side { get; }
         public int Morale { get; set; }
-        public int Orders { get; set; }
-        public int BonusMoves { get; set; }
-        public bool PlayedProactive { get; set; }
+        /// <summary>The one mandatory move of the turn (move, capture, recruit or a card that counts as the move) is done.</summary>
+        public bool MoveMade { get; set; }
+        /// <summary>The Marshal's Banner discount, once per turn, has been spent.</summary>
+        public bool BannerUsed { get; set; }
+        /// <summary>Extra moves granted by a card this turn (never more than one), and the card that granted them.</summary>
+        public int ExtraMoves { get; set; }
+        public CardId ExtraMoveCard { get; set; }
         public bool WagonReady { get; set; }
+        /// <summary>A capture by this player succeeded this turn (Spoils of War, Advance Signal).</summary>
+        public bool CapturedThisTurn { get; set; }
+        /// <summary>The unit behind the last successful capture this turn; Advance Signal moves another one.</summary>
+        public int CaptorId { get; set; }
+        /// <summary>The widest material gap behind the enemy this player ended one of their own turns with.</summary>
+        public int WorstDeficit { get; set; }
 
         public Dictionary<UnitType, int> Reserve { get; } = new Dictionary<UnitType, int>();
         /// <summary>Top of the deck = last element.</summary>
@@ -95,8 +107,10 @@ namespace ArcaneGambit.Rules
         public Coord Target;
         /// <summary>The card that declared the capture; null for an ordinary capture by a piece.</summary>
         public CardId? Card;
+        /// <summary>Piercing Bolts went into this shot.</summary>
+        public bool Piercing;
 
-        public bool Ranged => Card == CardId.CrossbowVolley || Card == CardId.SiegeOrder;
+        public bool Ranged => Card is CardId.CrossbowVolley or CardId.SiegeOrder or CardId.FrontalShot;
         public bool Arcane => Card == CardId.Fireball;
         public bool Advances => !Ranged && !Arcane;
     }
@@ -134,7 +148,7 @@ namespace ArcaneGambit.Rules
     {
         Preparation, Recruited, Moved, CaptureDeclared, Reacted, Retreated, Intercepted,
         ProtectionBroken, Blocked, UnitCaptured, Victory, CardPlayed, Fortified, ExtraStep, ForesightDrawn,
-        Swapped, WeatherCleared, CardDrawn, LightningMarked, LightningStruck,
+        Swapped, WeatherCleared, CardDrawn, LightningMarked, LightningStruck, Demolished, Dominion,
     }
 
     /// <summary>Field meaning per kind is documented at each call site in <see cref="Match"/>.</summary>

@@ -44,8 +44,11 @@ namespace ArcaneGambit.Tests
         {
             var m = Match.CreateDefault(7);
             int before = Lockstep.Fingerprint(m);
-            Assert.That(Command.EndTurn().Apply(m, Side.Black), Is.False);
+            var advance = Command.Move(m.At(Coord.Parse("d2")), Coord.Parse("d3"));
+            Assert.That(advance.Apply(m, Side.Black), Is.False);
             Assert.That(Lockstep.Fingerprint(m), Is.EqualTo(before));
+            Assert.That(Command.EndTurn().Apply(m, Side.White), Is.False, "the move is still due");
+            Assert.That(advance.Apply(m, Side.White), Is.True);
             Assert.That(Command.EndTurn().Apply(m, Side.White), Is.True);
             Assert.That(Lockstep.Actor(m), Is.EqualTo(Side.Black));
         }
@@ -63,8 +66,11 @@ namespace ArcaneGambit.Tests
         {
             var m = Match.CreateDefault(7);
             int before = Lockstep.Fingerprint(m);
+            m.Move(m.At(Coord.Parse("d2")), Coord.Parse("d3"));
+            int moved = Lockstep.Fingerprint(m);
+            Assert.That(moved, Is.Not.EqualTo(before));
             m.EndTurn();
-            Assert.That(Lockstep.Fingerprint(m), Is.Not.EqualTo(before));
+            Assert.That(Lockstep.Fingerprint(m), Is.Not.EqualTo(moved));
         }
     }
 }

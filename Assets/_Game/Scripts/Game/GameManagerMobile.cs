@@ -43,7 +43,7 @@ namespace ArcaneGambit.Game
         {
             s_side = UiProfile.SideInset;
             HandScale = 0.46f;
-            ActionCardScale = 0.42f;
+            ActionCardScale = 0.7f;
             PlayCardScale = 0.8f;
         }
 
@@ -129,15 +129,15 @@ namespace ArcaneGambit.Game
 
             _conditions = Ui.Rect(column, "Conditions", 0f, 54f, MColumn, 32f);
 
-            const float endWidth = 132f;
+            // The turn row: the strip of the desktop, the history and the turn's end, which only lights after the move.
+            const float endWidth = 155f, stripWidth = MColumn - endWidth - 44f - 16f;
             Ui.Line(column, 0f, 91f, MColumn, 1f, 0.35f);
-            _phases = Ui.Text(column, "", Ui.TitleFont, 16f, Ui.Rubric, 0f, 96f, 160f, 20f);
-            _phases.textWrappingMode = TextWrappingModes.NoWrap;
-            _turn = Ui.Text(column, "", Ui.ItalicFont, 13f, Ui.InkBody, 0f, 115f, 164f, 18f);
-            _turn.textWrappingMode = TextWrappingModes.NoWrap;
-            var history = Ui.IconButton(column, MColumn - endWidth - 8f - 44f, 92f, () => OpenInfo(InfoTab.History));
-            Ui.Image(history.transform, "Icon", Ui.Art("Icon_Hourglass"), 12f, 12f, 20f, 20f).color = Ui.Ink;
-            _endTurn = Ui.Button(column, Loc.Get("ui.endTurn"), false, MColumn - endWidth, 92f, endWidth, 44f, OnEndTurn, 16f);
+            _playerStrip = BuildStrip(column, "Turn Strip", stripWidth, 44f, 32f, 16f, 30f, 7f, 16f);
+            _playerStrip.Root.anchoredPosition = new Vector2(0f, -92f);
+            var history = Ui.IconButton(column, stripWidth + 8f, 92f, () => OpenInfo(InfoTab.History));
+            foreach (var (y, length) in new[] { (16.2f, 11.7f), (21.2f, 11.7f), (26.2f, 6.7f) })
+                Ui.Image(history.transform, "Line", Ui.Solid, 16.2f, y, length, 1.7f).color = Ui.Ink;
+            _endTurn = PillButton(column, Loc.Get("ui.endTurn"), true, MColumn - endWidth, 92f, endWidth, 44f, OnEndTurn, 16f);
 
             var head = Ui.Rect(column, "Hand Header", 0f, 245f, MColumn, 16f);
             _rightColumn = head.gameObject.AddComponent<CanvasGroup>();
@@ -187,11 +187,11 @@ namespace ArcaneGambit.Game
 
         // A sheet covers the column from the right edge, over the safe-area margin too; its content keeps the
         // column's own 390-unit height, so both line up on a taller screen.
-        static RectTransform MobileSheet(Transform parent, string name, out RectTransform content)
+        static RectTransform MobileSheet(Transform parent, string name, out RectTransform content, bool translucent = false)
         {
             float width = MSheetPad + MSheetInner + s_side;
             var sheet = Ui.Image(parent, name, Ui.Solid, 0f, 0f, 0f, 0f, raycast: true).rectTransform;
-            sheet.GetComponent<Image>().color = Ui.Parchment;
+            sheet.GetComponent<Image>().color = translucent ? new Color(Ui.Table.r, Ui.Table.g, Ui.Table.b, 0.86f) : Ui.Parchment;
             sheet.anchorMin = Vector2.right;
             sheet.anchorMax = Vector2.one;
             sheet.pivot = new Vector2(1f, 0.5f);
@@ -199,8 +199,11 @@ namespace ArcaneGambit.Game
             sheet.offsetMax = Vector2.zero;
             SheetRule(sheet, -10f, 6f, new Color(ScrimColor.r, ScrimColor.g, ScrimColor.b, 0.1f));
             SheetRule(sheet, -4f, 4f, new Color(ScrimColor.r, ScrimColor.g, ScrimColor.b, 0.22f));
-            SheetRule(sheet, 0f, 2f, Ui.Ink);
-            SheetRule(sheet, 3.5f, 1f, Ui.Ink);
+            if (!translucent)
+            {
+                SheetRule(sheet, 0f, 2f, Ui.Ink);
+                SheetRule(sheet, 3.5f, 1f, Ui.Ink);
+            }
 
             content = Ui.Rect(sheet, "Content", 0f, 0f, MSheetInner, UiProfile.MobileArea.y);
             content.anchorMin = content.anchorMax = content.pivot = new Vector2(0f, 0.5f);
@@ -239,23 +242,31 @@ namespace ArcaneGambit.Game
             Ui.Text(band, text, Ui.ItalicFont, 15f, Ui.Cream, MSheetPad - 5f + 150f, 0f, MSheetInner - 150f, MBand,
                 TextAlignmentOptions.MidlineRight);
 
+        // The chosen card, out of the hand and enlarged over the column, which fades behind the sheet: its caption
+        // on the right and the turn's pills at the foot, as on the desktop.
         void BuildActionSheet()
         {
-            const float cardWidth = 104f, cardHeight = 146f, top = MBand + 14f, cancelWidth = 110f, buttonsY = 254f;
-            var sheet = MobileSheet(_stage, "Action Sheet", out var content);
+            const float top = 16f, captionX = 184f, pillHeight = 44f, cancelWidth = 118f, gap = 8f;
+            float cardWidth = Ui.CardWidth * ActionCardScale, cardHeight = Ui.CardHeight * ActionCardScale;
+            var sheet = MobileSheet(_stage, "Action Sheet", out var content, translucent: true);
             _actionSheet = sheet.gameObject.AddComponent<CanvasGroup>();
-            var band = SheetBand(content);
-            Localized(BandLabel(band, ""), () => Loc.Get("ui.action.header"));
-            _actionStep = BandNote(band, "");
-            _actionSlot = Ui.Rect(content, "Subject", 0f, top, cardWidth, cardHeight);
-            _actionCells = Ui.Rect(content, "Cells", cardWidth + 12f, top, MSheetInner - cardWidth - 12f, cardHeight);
-            _actionHint = Ui.Text(content, "", Ui.ItalicFont, 14.5f, Ui.InkBody, 0f, top + cardHeight + 12f, MSheetInner,
-                38f, TextAlignmentOptions.Top);
-            _actionPrimary = Ui.Button(content, Loc.Get("ui.action.playCard"), true, 0f, buttonsY,
-                MSheetInner - 10f - cancelWidth, 46f, OnActionPrimary, 18f);
-            _actionCancel = Ui.Button(content, Loc.Get("ui.action.cancel"), false, MSheetInner - cancelWidth, buttonsY,
-                cancelWidth, 46f, CancelMode, 18f);
+            var shadow = Ui.Sliced(content, "Shadow", Ui.Art("Card_Shadow"), -18f, top + 2f, cardWidth + 32f, cardHeight + 30f);
+            shadow.color = new Color(1f, 1f, 1f, 0.8f);
+            _actionSlot = Ui.Rect(content, "Subject", -2f, top, cardWidth, cardHeight);
+            var caption = Ui.Panel(content, "Caption", captionX, top, MSheetInner - captionX, 150f).rectTransform;
+            _actionCells = Ui.Rect(caption, "Cells", 10f, 8f, MSheetInner - captionX - 20f, 0f);
+            _actionStep = Ui.Text(content, "", Ui.ItalicFont, 15f, Ui.Rubric, 0f, 0f, 0f, 0f);
+            _actionStep.gameObject.SetActive(false);
+
+            float pillsY = content.sizeDelta.y - MBottom - pillHeight;
+            _actionHint = AutoSize(Ui.Text(content, "", Ui.ItalicFont, 15f, Ui.InkText, -2f, pillsY - 7f - 20f, MSheetInner + 2f,
+                20f, TextAlignmentOptions.Bottom), 11f);
+            _actionHint.textWrappingMode = TextWrappingModes.NoWrap;
+            _actionCancel = PillButton(content, Loc.Get("ui.action.cancel"), false, -2f, pillsY, cancelWidth, pillHeight,
+                CancelMode, 16f);
             Localized(_actionCancel.GetComponentInChildren<TextMeshProUGUI>(), () => Loc.Get("ui.action.cancel"));
+            _actionPrimary = PillButton(content, Loc.Get("ui.action.playCard"), true, cancelWidth - 2f + gap, pillsY,
+                MSheetInner + 2f - cancelWidth - gap, pillHeight, OnActionPrimary, 16f);
             Show(_actionSheet, false);
         }
 
@@ -384,14 +395,6 @@ namespace ArcaneGambit.Game
             return true;
         }
 
-        void RefreshPhaseMobile()
-        {
-            bool reaction = _match.Phase == Phase.Reaction;
-            _phases.text = Loc.Get(_awaitingStart ? "ui.phase.preparation"
-                : reaction ? "ui.phase.confrontation" : "ui.phase.maneuvers");
-            _turn.text = Loc.Format("ui.m.turnPhase", Ui.Roman(_match.Turn), _awaitingStart ? 1 : reaction ? 3 : 2, 4);
-        }
-
         ArmyPanel BuildArmyMobile(Side side, bool human)
         {
             const float moraleWidth = 86f;
@@ -399,7 +402,7 @@ namespace ArcaneGambit.Game
                 : Ui.Rect(_column, $"Army {side}", 0f, 3f, MColumn - 52f, 42f);
             var ui = new ArmyPanel { Root = root, Group = root.gameObject.AddComponent<CanvasGroup>() };
             float emblem = human ? 26f : 30f, textX = emblem + 8f, top = human ? 7f : 6f;
-            float moraleX = human ? 148f : root.sizeDelta.x - moraleWidth, textWidth = moraleX - textX - 6f;
+            float moraleX = root.sizeDelta.x - moraleWidth, textWidth = moraleX - textX - 6f;
             if (human) Ui.Line(root, 0f, 0f, MColumn, 1f, 0.35f);
             Ui.Image(root, "Emblem", Ui.UnitArt(UnitType.Sovereign, side), 0f, top, emblem, emblem);
             var name = Localized(Ui.Text(root, "", Ui.TitleFont, human ? 15.5f : 16f, Ui.InkText, textX, top - 3f, textWidth,
@@ -429,12 +432,14 @@ namespace ArcaneGambit.Game
             }
 
             ui.Subtitle = sub;
-            ui.OrderY = top;
-            ui.OrderStep = 29f;
-            ui.OrderRight = MColumn + 1f;
-            ui.OrderIcons = new Image[Match.OrdersPerTurn + 2];
-            for (int i = 0; i < ui.OrderIcons.Length; i++)
-                ui.OrderIcons[i] = Ui.Image(root, "Order", Ui.Art("Order_Off"), 0f, top, 28f, 26f);
+            sub.color = Ui.Rubric;
+            var seal = Ui.Sliced(root, "Dominion Seal", Ui.Pill(Ui.Rubric, Ui.Rubric, 8), textX, top + 16f, 62f, 16f);
+            var sealText = Localized(Ui.Text(seal.transform, "", Ui.TitleFont, 12f, Ui.Cream, 0f, 1f, 62f, 16f,
+                TextAlignmentOptions.Center), () => Loc.Format("ui.dominionBonus", Match.DominionMorale));
+            sealText.characterSpacing = 4f;
+            sealText.textWrappingMode = TextWrappingModes.NoWrap;
+            ui.DominionSeal = seal.rectTransform;
+            ui.DominionSeal.gameObject.SetActive(false);
             ui.ReserveHint = Ui.Label(root, "", 0f, 45f, MColumn, 16f);
             ui.ReserveHint.fontSize = 12.5f;
             ui.ReserveHint.characterSpacing = 12f;
@@ -579,7 +584,8 @@ namespace ArcaneGambit.Game
                     if (selected)
                         Ui.Sliced(card, "Chosen", Ui.Pill(Color.clear, Ui.Rubric, 6, 2.75f), -5.5f, -5.5f, w + 11f,
                             h + 11f);
-                    if (i >= hand.Count - _heldDraws) card.gameObject.AddComponent<CanvasGroup>().alpha = 0f;
+                    // The chosen card has left the hand for the action sheet.
+                    if (selected || i >= hand.Count - _heldDraws) card.gameObject.AddComponent<CanvasGroup>().alpha = 0f;
                     _handCards.Add(new HandCard
                     {
                         Slot = slot.rectTransform,
@@ -703,17 +709,18 @@ namespace ArcaneGambit.Game
             back.GetComponentInChildren<TextMeshProUGUI>().color = Ui.Cream;
         }
 
-        // The action panel becomes a sheet that only comes in when a card is ready to be confirmed; until then
-        // the line above the hand says what the board is waiting for.
-        void RefreshActionMobile(string hint, bool ready, bool cancellable)
+        // The sheet comes in as soon as a card is chosen; for a unit or a recruit the line above the hand says what
+        // the board is waiting for.
+        void RefreshActionMobile(string hint, bool card, bool cancellable)
         {
-            Show(_actionSheet, ready);
             bool live = !_awaitingStart && _match.Phase != Phase.GameOver;
+            bool sheet = live && card && HumanOwnsTurn;
+            Show(_actionSheet, sheet);
             int count = live ? _match.Get(_human).Hand.Count : 0;
             bool idle = live && HumanOwnsTurn && _mode == Mode.Idle;
             _handTitle.enabled = _handHint.enabled = idle;
-            _handPrompt.enabled = live && !idle;
-            _handCancel.SetActive(live && cancellable && !ready);
+            _handPrompt.enabled = live && !idle && !sheet;
+            _handCancel.SetActive(live && cancellable && !sheet);
             _handTitle.text = Loc.Format("ui.m.hand", count, Loc.Get(count == 1 ? "ui.card" : "ui.cards"));
             _handHint.text = count > 0 ? Loc.Get("ui.m.handHint") : "";
             _handPrompt.text = hint;
@@ -721,28 +728,34 @@ namespace ArcaneGambit.Game
             _handPrompt.rectTransform.sizeDelta = new Vector2(cancellable ? MColumn - 80f : MColumn, 16f);
         }
 
-        void BuildCellsMobile(List<(string label, string value, string sub, bool marked)> cells)
+        // Each row reads its label and value, with the detail beneath; the note closes the caption under a dotted rule.
+        void BuildCellsMobile(List<(string label, string value, string sub, bool marked)> cells, string note)
         {
-            const float labelWidth = 60f, textX = 66f;
-            float w = _actionCells.rect.width, row = _actionCells.rect.height / 3f;
-            Ui.Line(_actionCells, 0f, 0f, w, 1f, 0.35f);
-            for (int i = 0; i < cells.Count; i++)
+            var caption = (RectTransform)_actionCells.parent;
+            float w = _actionCells.sizeDelta.x, y = 0f;
+            foreach (var (label, value, sub, _) in cells)
             {
-                var (label, value, sub, marked) = cells[i];
-                float y = row * i;
-                var title = Ui.Label(_actionCells, label, 0f, y + 8f, labelWidth, 16f);
-                title.characterSpacing = 8f;
-                title.textWrappingMode = TextWrappingModes.NoWrap;
-                title.enableAutoSizing = true;
-                title.fontSizeMin = 9f;
-                title.fontSizeMax = 12.5f;
-                var top = Ui.Text(_actionCells, value, Ui.BodyFont, 16f, marked ? Ui.Rubric : Ui.InkText, textX, y + 5f,
-                    w - textX, 20f);
-                var bottom = Ui.Text(_actionCells, sub, Ui.BodyFont, 13.5f, Ui.InkBody, textX, y + 25f, w - textX, 18f);
-                top.textWrappingMode = bottom.textWrappingMode = TextWrappingModes.NoWrap;
-                top.overflowMode = bottom.overflowMode = TextOverflowModes.Ellipsis;
-                Ui.Line(_actionCells, 0f, y + row - 1f, w, 1f, 0.35f);
+                y = CaptionText(_actionCells, $"<size=12.5>{CapTag(label)}</size> {value}", Ui.BodyFont, 14.5f, Ui.InkText,
+                    y, w);
+                if (!string.IsNullOrEmpty(sub)) y = CaptionText(_actionCells, sub, Ui.BodyFont, 13f, Ui.InkBody, y, w);
+                y += 5f;
             }
+            if (!string.IsNullOrEmpty(note))
+            {
+                Ui.Dashed(_actionCells, new Vector2(0f, -y), new Vector2(w, -y), new Color(Ui.Ink.r, Ui.Ink.g, Ui.Ink.b, 0.5f),
+                    1f, 1.5f, 2.5f);
+                y = CaptionText(_actionCells, note, Ui.ItalicFont, 13f, Ui.InkBody, y + 6f, w);
+            }
+            caption.sizeDelta = new Vector2(caption.sizeDelta.x, y + 17f);
+        }
+
+        static float CaptionText(RectTransform parent, string text, TMP_FontAsset font, float size, Color color, float y,
+            float w)
+        {
+            var line = Ui.Text(parent, text, font, size, color, 0f, y, w, 0f);
+            float height = line.GetPreferredValues(text, w, 0f).y;
+            line.rectTransform.sizeDelta = new Vector2(w, height);
+            return y + height;
         }
 
         RectTransform MobileModal(float w, float h, float top = -1f)
@@ -926,6 +939,19 @@ namespace ArcaneGambit.Game
             Ui.Button(panel, Loc.Get("ui.confirm.abandon"), true, pad + half + gap, 146f, half, 44f, LoadMenu, 17f);
         }
 
+        void BuildChoiceMobile(string eyebrow, string title, string text, string stayLabel,
+            UnityEngine.Events.UnityAction stay, string goLabel, UnityEngine.Events.UnityAction go)
+        {
+            const float w = 420f, h = 212f, pad = 24f, gap = 8f, half = (w - pad * 2f - gap) * 0.5f;
+            var panel = MobileModal(w, h, 84f);
+            MobileEyebrow(panel, eyebrow, 0f, 22f, w).color = Ui.Rubric;
+            Ui.Text(panel, Ui.Initial(title, 118), Ui.TitleFont, 28f, Ui.InkText, 0f, 42f, w, 38f,
+                TextAlignmentOptions.Top).textWrappingMode = TextWrappingModes.NoWrap;
+            Ui.Text(panel, text, Ui.BodyFont, 16.5f, Ui.InkText, pad, 86f, w - pad * 2f, 48f, TextAlignmentOptions.Top);
+            Ui.Button(panel, stayLabel, false, pad, 146f, half, 44f, stay, 17f);
+            Ui.Button(panel, goLabel, true, pad + half + gap, 146f, half, 44f, go, 17f);
+        }
+
         // Not in the design doc: the desktop sheet would shrink below reading size, so the same content is laid out
         // again for the phone, the army on the left and the three reminders on the right.
         void BuildIntroMobile()
@@ -934,11 +960,14 @@ namespace ArcaneGambit.Game
             var panel = MobileModal(w, h);
             MobileEyebrow(panel, Loc.Get(ModeKey("ui.intro.eyebrow")), 0f, 24f, left).fontSize = 12f;
             Ui.Image(panel, "Emblem", Ui.UnitArt(UnitType.Sovereign, _human), (left - 60f) * 0.5f, 48f, 60f, 60f);
-            MobileEyebrow(panel, Loc.Get("ui.intro.header"), 0f, 116f, left);
-            Ui.Text(panel, Ui.Initial(Loc.Army(_human), 118), Ui.TitleFont, 30f, Ui.InkText, 0f, 132f, left, 40f,
-                TextAlignmentOptions.Top).textWrappingMode = TextWrappingModes.NoWrap;
-            Ui.Text(panel, Loc.Format(ModeKey(_match.Current == _human ? "ui.intro.youFirst" : "ui.intro.aiFirst"),
-                Loc.Army(Opponent)), Ui.ItalicFont, 15f, Ui.Ink, 12f, 180f, left - 24f, 44f, TextAlignmentOptions.Top);
+            MobileEyebrow(panel, Loc.Get(ModeKey("ui.intro.header")), 0f, 116f, left);
+            var name = Ui.Text(panel, Ui.Initial(_net != null ? _net.LocalName : Loc.Army(_human), 118), Ui.TitleFont, 30f,
+                Ui.InkText, 6f, 132f, left - 12f, 40f, TextAlignmentOptions.Top);
+            name.textWrappingMode = TextWrappingModes.NoWrap;
+            name.enableAutoSizing = true;
+            name.fontSizeMin = 20f;
+            name.fontSizeMax = 30f;
+            Ui.Text(panel, IntroText(), Ui.ItalicFont, 15f, Ui.Ink, 12f, 180f, left - 24f, 44f, TextAlignmentOptions.Top);
             const float buttonWidth = 250f;
             Ui.Button(panel, Loc.Get("ui.intro.button"), true, (left - buttonWidth) * 0.5f, 240f, buttonWidth, 48f,
                 OnStartMatch, 20f);
@@ -948,7 +977,7 @@ namespace ArcaneGambit.Game
             {
                 (Loc.Get("ui.intro.goalTitle"), Loc.Get("ui.intro.goalText")),
                 (Loc.Get("ui.intro.moraleTitle"), Loc.Format("ui.intro.moraleText", Match.MoralePerTurn, Match.MaxMorale)),
-                (Loc.Format("ui.intro.ordersTitle", Match.OrdersPerTurn), Loc.Get("ui.intro.ordersText")),
+                (Loc.Get("ui.intro.moveTitle"), Loc.Get("ui.intro.moveText")),
             };
             for (int i = 0; i < tips.Length; i++)
             {
@@ -957,7 +986,7 @@ namespace ArcaneGambit.Game
                 if (i == 0) Ui.Image(panel, "Icon", Ui.UnitArt(UnitType.Sovereign, Opponent), tipX, y + 4f, 32f, 32f);
                 else if (i == 1)
                     for (int k = 0; k < 3; k++) Ui.Image(panel, "Pip", Ui.Art("Pip_On"), tipX + k * 11f, y + 14f, 10f, 10f);
-                else Ui.Image(panel, "Icon", Ui.Art("Order_On"), tipX, y + 5f, 32f, 30f);
+                else Ui.Image(panel, "Icon", Ui.UnitArt(UnitType.Infantry, _human), tipX, y + 2f, 34f, 34f);
                 var (title, text) = tips[i];
                 Ui.Text(panel, title, Ui.TitleFont, 16f, Ui.InkText, tipX + 42f, y, tipWidth - 42f, 22f);
                 Ui.Text(panel, text, Ui.BodyFont, 14f, Ui.Ink, tipX + 42f, y + 22f, tipWidth - 42f, 54f);
@@ -987,19 +1016,12 @@ namespace ArcaneGambit.Game
             ViewerLabel(column, Loc.Format("ui.foresight.eyebrow", Loc.CardName(source),
                 Loc.KindName(CardCatalog.Get(source).Kind)), 0f).textWrappingMode = TextWrappingModes.NoWrap;
             Ui.Text(column, Loc.Get("ui.foresight.title"), Ui.TitleFont, 28f, Ui.Parchment, 0f, 22f, width, 36f);
-            string lead = source == CardId.OracleEcho ? Loc.Get("ui.foresight.leadEcho")
-                : n == 1 ? Loc.Get("ui.foresight.leadOne") : Loc.Format("ui.foresight.lead", n);
-            if (n > 1 && source != CardId.OracleEcho)
+            string lead = ForesightLead(source, n);
+            if (n > 1 && FromDeck(source))
                 lead += " " + (n == 2 ? Loc.Get("ui.foresight.restOne") : Loc.Format("ui.foresight.rest", n - 1));
             float y = ViewerNote(column, lead, 66f) + 12f;
             ViewerLabel(column, Loc.Format("ui.m.zoom.count", _foresightPick + 1, n), y);
-            string action = source switch
-            {
-                CardId.ScoutsAhead => "ui.foresight.keep",
-                CardId.OracleEcho => "ui.foresight.recover",
-                _ => "ui.foresight.buy",
-            };
-            var pick = Ui.Button(column, Loc.Format(action, Loc.CardName(options[_foresightPick])), true, 0f, y + 28f, width,
+            var pick = Ui.Button(column, ForesightAction(source, options[_foresightPick]), true, 0f, y + 28f, width,
                 48f, OnForesight, 18f);
             var label = pick.GetComponentInChildren<TextMeshProUGUI>();
             label.margin = new Vector4(10f, 0f, 10f, 0f);
@@ -1047,7 +1069,7 @@ namespace ArcaneGambit.Game
             bool won = winner == _human;
             var (fall, captures, saves, played) = GameOverStats();
 
-            const float w = 720f, h = 330f, left = 330f, rightX = 356f, rightWidth = w - rightX - 24f, token = 60f;
+            const float w = 720f, h = 362f, left = 330f, rightX = 356f, rightWidth = w - rightX - 24f, token = 60f;
             var panel = MobileModal(w, h);
             MobileEyebrow(panel, Loc.Get("ui.gameOver.header"), 0f, 22f, left);
             Ui.Image(panel, "Sovereign", Ui.UnitArt(UnitType.Sovereign, loser), (left - token) * 0.5f, 48f, token, token);
@@ -1068,7 +1090,7 @@ namespace ArcaneGambit.Game
                 (saves.ToString(), Loc.Get("ui.gameOver.saves")),
                 (played.ToString(), Loc.Get("ui.gameOver.cards")),
             };
-            const float statsY = 30f, statHeight = 66f;
+            const float statsY = 30f, statHeight = 52f;
             float statWidth = rightWidth * 0.5f;
             Ui.Line(panel, rightX, statsY, rightWidth, 1f, 0.4f);
             Ui.Line(panel, rightX, statsY + statHeight, rightWidth, 1f, 0.4f);
@@ -1078,12 +1100,19 @@ namespace ArcaneGambit.Game
             {
                 float x = rightX + statWidth * (i % 2), y = statsY + statHeight * (i / 2);
                 var (value, caption) = stats[i];
-                Ui.Text(panel, value, Ui.TitleFont, 26f, Ui.InkText, x, y + 8f, statWidth, 30f, TextAlignmentOptions.Top);
-                Ui.Text(panel, caption, Ui.BodyFont, 14f, Ui.Ink, x + 6f, y + 40f, statWidth - 12f, 20f,
+                Ui.Text(panel, value, Ui.TitleFont, 22f, Ui.InkText, x, y + 4f, statWidth, 26f, TextAlignmentOptions.Top);
+                var label = Ui.Text(panel, caption, Ui.BodyFont, 12.5f, Ui.Ink, x + 6f, y + 30f, statWidth - 12f, 18f,
                     TextAlignmentOptions.Top);
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                label.enableAutoSizing = true;
+                label.fontSizeMin = 10f;
+                label.fontSizeMax = 12.5f;
             }
 
-            const float buttonsY = 184f, button = 46f, gap = 8f;
+            CareerUi.SummaryMobile(panel, _career, rightX, statsY + statHeight * 2f + 12f, rightWidth, !_careerShown);
+            _careerShown = true;
+
+            const float buttonsY = 238f, button = 46f, gap = 8f;
             float half = (rightWidth - gap) * 0.5f;
             if (_net != null)
             {

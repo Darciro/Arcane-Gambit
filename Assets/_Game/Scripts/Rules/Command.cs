@@ -93,7 +93,7 @@ namespace ArcaneGambit.Rules
                 {
                     var p = m.Get((Side)s);
                     Mix(p.Morale);
-                    Mix(p.Orders);
+                    Mix((p.MoveMade ? 1 : 0) | (p.BannerUsed ? 2 : 0) | p.ExtraMoves << 2);
                     Mix(p.Deck.Count);
                     foreach (var card in p.Hand) Mix((int)card);
                 }

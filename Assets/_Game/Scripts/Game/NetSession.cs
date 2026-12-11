@@ -29,7 +29,8 @@ namespace ArcaneGambit.Game
         public static readonly int[] TurnOptions = { 60, 90, 120 };
         const int DefaultTurnSeconds = 90;
         const string HelloMessage = "ag.hello", WelcomeMessage = "ag.welcome", ConfigMessage = "ag.config",
-            StartMessage = "ag.start", CommandMessage = "ag.command", RejectMessage = "ag.reject";
+            StartMessage = "ag.start", CommandMessage = "ag.command", RejectMessage = "ag.reject", NameMessage = "ag.name";
+        const int NameBufferSize = 64, NameBufferMax = 256;
 
         public readonly struct Inbound
         {
@@ -53,6 +54,8 @@ namespace ArcaneGambit.Game
         ulong _guest = ulong.MaxValue;
         float _countdownEnd;
         string _notice;
+        string _localName, _opponentName;
+        bool _joinedLater;
         readonly Queue<Inbound> _inbox = new Queue<Inbound>();
 
         public NetState State { get; private set; }
@@ -67,6 +70,16 @@ namespace ArcaneGambit.Game
         public int Seed { get; private set; }
         public Side LocalSide { get; private set; }
         public int TurnSeconds { get; private set; } = DefaultTurnSeconds;
+        /// <summary>The local commander's war name, as both sides show it.</summary>
+        public string LocalName => Tagged(_localName, _joinedLater);
+        /// <summary>The opponent's war name, as both sides show it; null while the seat is empty.</summary>
+        public string OpponentName => _opponentName != null ? Tagged(_opponentName, !_joinedLater) : null;
+        /// <summary>The war name of the opponent who just left the room, for the notice that says so.</summary>
+        public string DepartedName { get; private set; }
+        /// <summary>The other commander's career level, as their game reports it; 0 until they arrive.</summary>
+        public int OpponentLevel { get; private set; }
+        /// <summary>A drawn name can be drawn again until the countdown starts; a chosen one stays.</summary>
+        public bool CanRedraw => State is NetState.Hosting or NetState.Guest && !GameSettings.Current.ChosenName;
         /// <summary>Seconds until the battle loads; the last <see cref="BattleCrySeconds"/> are the call to arms.</summary>
         public float CountdownLeft => State == NetState.Countdown ? Mathf.Max(0f, _countdownEnd - Time.unscaledTime) : 0f;
         public event Action Changed;
@@ -155,6 +168,8 @@ namespace ArcaneGambit.Game
         public async Task CreateAsync()
         {
             var token = await Restart(NetState.Creating);
+            _localName = WarNames.ForRoom();
+            _joinedLater = false;
             try
             {
                 await SignInAsync();
@@ -176,6 +191,8 @@ namespace ArcaneGambit.Game
         public async Task JoinAsync(string code)
         {
             var token = await Restart(NetState.Joining);
+            _localName = WarNames.ForRoom();
+            _joinedLater = true;
             try
             {
                 await SignInAsync();
@@ -208,6 +225,18 @@ namespace ArcaneGambit.Game
                 using var writer = new FastBufferWriter(8, Allocator.Temp);
                 writer.WriteValueSafe(TurnSeconds);
                 Post(ConfigMessage, _guest, writer);
+            }
+            Changed?.Invoke();
+        }
+
+        public void Redraw()
+        {
+            if (!CanRedraw) return;
+            _localName = WarNames.Draw(_opponentName);
+            using (var writer = new FastBufferWriter(NameBufferSize, Allocator.Temp, NameBufferMax))
+            {
+                writer.WriteValueSafe(_localName);
+                Post(NameMessage, IsHost ? _guest : NetworkManager.ServerClientId, writer);
             }
             Changed?.Invoke();
         }
@@ -259,6 +288,8 @@ namespace ArcaneGambit.Game
             var previous = _session;
             _session = null;
             _guest = ulong.MaxValue;
+            _opponentName = null;
+            OpponentLevel = 0;
             _inbox.Clear();
             Error = null;
             SetState(next);
@@ -358,6 +389,7 @@ namespace ArcaneGambit.Game
             messages.RegisterNamedMessageHandler(StartMessage, OnStart);
             messages.RegisterNamedMessageHandler(CommandMessage, OnCommand);
             messages.RegisterNamedMessageHandler(RejectMessage, OnReject);
+            messages.RegisterNamedMessageHandler(NameMessage, OnName);
         }
 
         // The guest greets once connected, so the host never writes to a guest that cannot read yet.
@@ -365,8 +397,9 @@ namespace ArcaneGambit.Game
         {
             if (!_network.IsServer && clientId == _network.LocalClientId && State == NetState.Joining)
             {
-                using var writer = new FastBufferWriter(4, Allocator.Temp);
-                writer.WriteValueSafe((byte)0);
+                using var writer = new FastBufferWriter(NameBufferSize, Allocator.Temp, NameBufferMax);
+                writer.WriteValueSafe(_localName);
+                writer.WriteValueSafe(CareerStore.Level);
                 Post(HelloMessage, NetworkManager.ServerClientId, writer);
             }
         }
@@ -375,10 +408,15 @@ namespace ArcaneGambit.Game
         {
             if (!_network.IsServer || State != NetState.Hosting || _guest != ulong.MaxValue) return;
             _guest = sender;
-            using (var writer = new FastBufferWriter(8, Allocator.Temp))
+            reader.ReadValueSafe(out string name);
+            _opponentName = Received(name);
+            OpponentLevel = ReceivedLevel(reader);
+            using (var writer = new FastBufferWriter(NameBufferSize, Allocator.Temp, NameBufferMax))
             {
                 writer.WriteValueSafe(Seed);
                 writer.WriteValueSafe(TurnSeconds);
+                writer.WriteValueSafe(_localName);
+                writer.WriteValueSafe(CareerStore.Level);
                 Post(WelcomeMessage, _guest, writer);
             }
             Changed?.Invoke();
@@ -389,6 +427,9 @@ namespace ArcaneGambit.Game
             if (_network.IsServer || State != NetState.Joining) return;
             reader.ReadValueSafe(out int seed);
             reader.ReadValueSafe(out int turnSeconds);
+            reader.ReadValueSafe(out string name);
+            _opponentName = Received(name);
+            OpponentLevel = ReceivedLevel(reader);
             Seed = seed;
             LocalSide = HostSide(seed).Other();
             TurnSeconds = turnSeconds;
@@ -402,6 +443,29 @@ namespace ArcaneGambit.Game
             TurnSeconds = turnSeconds;
             Changed?.Invoke();
         }
+
+        void OnName(ulong sender, FastBufferReader reader)
+        {
+            if (State is not (NetState.Hosting or NetState.Guest or NetState.Countdown)) return;
+            if (_network.IsServer && sender != _guest) return;
+            reader.ReadValueSafe(out string name);
+            _opponentName = Received(name);
+            Changed?.Invoke();
+        }
+
+        // Names arrive as the other side typed or drew them, so they meet the rules of a chosen name or are replaced.
+        static string Received(string name) => WarNames.Accept(name) ?? Loc.Get("ui.mp.room.commander");
+
+        // An older build sends no level: the rank line is then left out rather than guessed.
+        static int ReceivedLevel(FastBufferReader reader)
+        {
+            if (!reader.TryBeginRead(sizeof(int))) return 0;
+            reader.ReadValue(out int level);
+            return Mathf.Clamp(level, 0, Career.MaxLevel);
+        }
+
+        string Tagged(string name, bool joinedLater) =>
+            joinedLater && WarNames.Same(_localName, _opponentName) ? name + WarNames.Suffix : name;
 
         void OnStart(ulong sender, FastBufferReader reader)
         {
@@ -468,7 +532,9 @@ namespace ArcaneGambit.Game
                 return;
             }
             if (State is not (NetState.Hosting or NetState.Countdown) || _guest == ulong.MaxValue) return;
+            DepartedName = OpponentName;
             _guest = ulong.MaxValue;
+            _opponentName = null;
             if (State == NetState.Countdown) SetLocked(false);
             _notice = "ui.mp.notice.opponentLeft";
             SetState(NetState.Hosting);

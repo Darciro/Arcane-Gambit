@@ -29,6 +29,7 @@ namespace ArcaneGambit.Game
         static readonly Color Field = new Color(1f, 0.98f, 0.933f, 0.6f);
         static readonly Color KnobOff = new Color(0.627f, 0.541f, 0.4f);
         static readonly Color Muted = new Color(0.541f, 0.451f, 0.314f);
+        static readonly Color BadField = new Color(1f, 0.925f, 0.886f, 0.6f);
 
         readonly Func<RectTransform> _parent;
         readonly Action _languageChanged, _closed;
@@ -39,8 +40,13 @@ namespace ArcaneGambit.Game
         int _keepShown;
         TextMeshProUGUI _keepText, _dirtyLabel;
         Button _applyButton;
+        string _sample, _sampleLanguage;
+        TextMeshProUGUI _sampleText, _nameNote;
+        Image _nameFace;
+        TMP_InputField _nameInput;
 
         bool KeepPending => _keepUntil >= 0f;
+        string NameProblem => _draft.ChosenName ? WarNames.Problem(_draft.WarName) : null;
 
         /// <summary>
         /// <paramref name="languageChanged"/> may rebuild the host's whole UI: the modal asks for
@@ -77,6 +83,8 @@ namespace ArcaneGambit.Game
         void Apply()
         {
             var before = GameSettings.Current;
+            if (NameProblem != null) return;
+            _draft.WarName = WarNames.Clean(_draft.WarName);
             if (KeepPending || _draft.Same(before)) return;
             _openList = OptionList.None;
             GameSettings.Apply(_draft);
@@ -180,6 +188,14 @@ namespace ArcaneGambit.Game
         {
             for (int i = _layer.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_layer.GetChild(i).gameObject);
             Loc.Language = _draft.Language;
+            if (_sampleLanguage != _draft.Language)
+            {
+                _sampleLanguage = _draft.Language;
+                _sample = WarNames.Draw(remember: false);
+            }
+            _sampleText = _nameNote = null;
+            _nameFace = null;
+            _nameInput = null;
             if (UiProfile.Mobile)
             {
                 RebuildMobile();
@@ -188,7 +204,9 @@ namespace ArcaneGambit.Game
 
             const float w = OptWidth, top = 146f;
             float left = OptPad, right = OptPad + OptColumn + OptPad;
-            float body = OptHeading + OptRow * 2f + OptTallRow + OptGroupGap + OptHeading + OptTallRow;
+            const float audio = OptHeading + OptRow * 3f + OptTallRow, video = OptHeading + OptRow * 2f + OptTallRow;
+            float body = Mathf.Max(audio + OptGroupGap + OptHeading + OptTallRow * 2f,
+                video + OptGroupGap + OptHeading + OptTallRow);
             float footY = top + body + 22f, buttonY = footY + 20f, h = buttonY + 56f + 32f;
 
             var scrim = Ui.Stretch(Ui.Image(_layer, "Scrim", Ui.Solid, 0, 0, 0, 0, raycast: true).rectTransform);
@@ -213,7 +231,9 @@ namespace ArcaneGambit.Game
             y = SliderRow(panel, left, y, OptRow, "ui.options.master", null, _draft.Master, true, v => _draft.Master = v);
             y = SliderRow(panel, left, y, OptTallRow, "ui.options.effects", _draft.Sfx ? null : "ui.options.effectsOff",
                 _draft.Effects, _draft.Sfx, v => _draft.Effects = v);
-            SliderRow(panel, left, y, OptRow, "ui.options.music", null, _draft.Music, true, v => _draft.Music = v);
+            y = SliderRow(panel, left, y, OptRow, "ui.options.music", null, _draft.Music, true, v => _draft.Music = v);
+            y = GroupHeading(panel, "ui.options.multiplayer", left, y + OptGroupGap);
+            WarNameRows(panel, left, y);
 
             bool screen = GameSettings.ScreenAdjustable, borderless = _draft.Mode == DisplayMode.Borderless;
             y = GroupHeading(panel, "ui.options.video", right, top);
@@ -268,7 +288,7 @@ namespace ArcaneGambit.Game
             if (UiProfile.Mobile) return;
             bool dirty = !_draft.Same(GameSettings.Current);
             _dirtyLabel.enabled = dirty;
-            bool ready = dirty && !KeepPending;
+            bool ready = dirty && !KeepPending && NameProblem == null;
             _applyButton.interactable = ready;
             _applyButton.GetComponent<CanvasGroup>().alpha = ready ? 1f : DisabledAlpha;
         }
@@ -372,11 +392,152 @@ namespace ArcaneGambit.Game
             });
         }
 
+        // The Multiplayer group of the desktop Options board: how the name is picked, then the example drawn for
+        // the random mode or the field for a chosen name, each with the die beside it.
+        void WarNameRows(RectTransform panel, float x, float y)
+        {
+            const float control = 44f, gap = 10f, segment = 42f;
+            RowLabel(panel, x, y, OptTallRow, "ui.options.warName", "ui.options.warNameNote", true);
+            float cx = x + OptColumn - OptControl;
+            NameModes(panel, cx, y + (OptTallRow - segment) * 0.5f, OptControl, segment, 17f, true);
+
+            y += OptTallRow;
+            Ui.Dashed(panel, new Vector2(x, -y), new Vector2(x + OptColumn, -y), SoftInk, 1f, 1.5f, 3f);
+            float labelWidth = OptColumn - OptControl - 16f;
+            Ui.Text(panel, Loc.Get(_draft.ChosenName ? "ui.options.warName.yours" : "ui.options.warName.sample"),
+                Ui.BodyFont, 20f, Ui.InkText, x, y + 7f, labelWidth, 26f, TextAlignmentOptions.MidlineLeft);
+            _nameNote = Ui.Text(panel, "", Ui.ItalicFont, 15.5f, Ui.InkSoft, x, y + 34f, labelWidth, 40f);
+            AutoSize(_nameNote, 12f);
+            float cy = y + (OptTallRow - control) * 0.5f, fieldWidth = OptControl - control - gap;
+            NameControl(panel, cx, cy, fieldWidth, control, 19f);
+            DrawButton(panel, cx + fieldWidth + gap, cy, control);
+            RefreshName();
+        }
+
+        void NameModes(RectTransform parent, float x, float y, float w, float h, float size, bool tint)
+        {
+            string[] labels = { Loc.Get("ui.options.warName.random"), Loc.Get("ui.options.warName.chosen") };
+            float seg = w / labels.Length;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                bool chosen = i == 1, on = chosen == _draft.ChosenName;
+                var face = Ui.Image(parent, "Segment", Ui.Solid, x + seg * i, y, seg, h, raycast: true);
+                face.color = on ? Ui.Ink : Field;
+                if (i > 0) Ui.Image(parent, "Divider", Ui.Solid, x + seg * i, y, 1f, h).color = Ui.Ink;
+                Ui.Text(face.transform, labels[i], Ui.TitleFont, size, on ? Ui.Parchment : Ui.InkText, 0f, 0f, seg, h,
+                    TextAlignmentOptions.Center);
+                var button = Ui.MakeButton(face, () => SetNameMode(chosen));
+                button.transition = on || !tint ? Selectable.Transition.None : Selectable.Transition.ColorTint;
+            }
+            Ui.Sliced(parent, "Segments", Ui.Outline, x, y, w, h);
+        }
+
+        // A chosen name starts from the example on show, so switching modes never leaves the field empty.
+        void SetNameMode(bool chosen)
+        {
+            if (chosen == _draft.ChosenName) return;
+            _draft.ChosenName = chosen;
+            if (chosen && WarNames.Clean(_draft.WarName).Length == 0) _draft.WarName = _sample;
+            OnOptionChanged();
+        }
+
+        void NameControl(RectTransform parent, float x, float y, float w, float h, float size)
+        {
+            if (!_draft.ChosenName)
+            {
+                Ui.Sliced(parent, "Plate", Ui.Boxed(Well, Ui.Ink), x, y, w, h);
+                Ui.Diamond(parent, x + 16f, y + h * 0.5f, 7f, Ui.Rubric);
+                _sampleText = Ui.Text(parent, _sample, Ui.TitleFont, size, Ui.InkText, x + 30f, y, w - 40f, h,
+                    TextAlignmentOptions.MidlineLeft);
+                _sampleText.textWrappingMode = TextWrappingModes.NoWrap;
+                _sampleText.overflowMode = TextOverflowModes.Ellipsis;
+                return;
+            }
+            _nameFace = Ui.Sliced(parent, "Name", Ui.Boxed(Field, Ui.Ink, 2, 0, 0), x, y, w, h, raycast: true);
+            _nameFace.gameObject.SetActive(false);
+            var area = Ui.Stretch(Ui.Rect(_nameFace.transform, "TextArea", 0, 0, 0, 0));
+            area.offsetMin = new Vector2(12f, 0f);
+            area.offsetMax = new Vector2(-12f, 0f);
+            area.gameObject.AddComponent<RectMask2D>();
+            var text = Ui.Text(area, "", Ui.BodyFont, size, Ui.InkText, 0, 0, 0, 0, TextAlignmentOptions.MidlineLeft);
+            Ui.Stretch(text.rectTransform);
+            text.textWrappingMode = TextWrappingModes.NoWrap;
+            var input = _nameFace.gameObject.AddComponent<TMP_InputField>();
+            input.transition = Selectable.Transition.None;
+            input.targetGraphic = _nameFace;
+            input.textViewport = area;
+            input.textComponent = text;
+            input.fontAsset = Ui.BodyFont;
+            input.pointSize = size;
+            input.richText = false;
+            input.lineType = TMP_InputField.LineType.SingleLine;
+            input.characterLimit = WarNames.MaxLength;
+            input.onFocusSelectAll = false;
+            input.customCaretColor = true;
+            input.caretColor = Ui.Rubric;
+            input.caretWidth = 2;
+            input.selectionColor = new Color(Ui.Rubric.r, Ui.Rubric.g, Ui.Rubric.b, 0.25f);
+            _nameFace.gameObject.SetActive(true);
+            input.SetTextWithoutNotify(_draft.WarName ?? "");
+            input.onValueChanged.AddListener(OnNameTyped);
+            _nameInput = input;
+        }
+
+        void DrawButton(RectTransform parent, float x, float y, float size)
+        {
+            const float icon = 24f;
+            var face = Ui.Sliced(parent, "Draw", Ui.Outline, x, y, size, size, raycast: true);
+            Ui.Image(face.transform, "Icon", Ui.Art("Icon_Dice"), (size - icon) * 0.5f, (size - icon) * 0.5f, icon, icon)
+                .color = Ui.Ink;
+            Ui.MakeButton(face, DrawName);
+        }
+
+        // The die suggests a name for the field, or shows another example of what a match would draw.
+        void DrawName()
+        {
+            string name = WarNames.Draw(remember: false);
+            if (_nameInput != null)
+            {
+                _nameInput.text = name;
+                return;
+            }
+            _sample = name;
+            if (_sampleText != null) _sampleText.text = name;
+        }
+
+        void OnNameTyped(string value)
+        {
+            _draft.WarName = value;
+            RefreshName();
+            RefreshFooter();
+        }
+
+        void RefreshName()
+        {
+            if (_nameNote == null) return;
+            string problem = NameProblem;
+            int min = WarNames.MinLength, max = WarNames.MaxLength;
+            _nameNote.text = problem != null ? Loc.Format(problem, min, max)
+                : _draft.ChosenName ? Loc.Format("ui.options.warName.yoursNote", min, max)
+                : Loc.Get("ui.options.warName.sampleNote");
+            _nameNote.color = problem != null ? Ui.Rubric : Ui.InkSoft;
+            if (_nameFace != null)
+                _nameFace.sprite = problem != null ? Ui.Boxed(BadField, Ui.Rubric, 2, 0, 0) : Ui.Boxed(Field, Ui.Ink, 2, 0, 0);
+        }
+
+        static void AutoSize(TextMeshProUGUI text, float min)
+        {
+            text.enableAutoSizing = true;
+            text.fontSizeMin = min;
+            text.fontSizeMax = text.fontSize;
+        }
+
         // The "Opções" board of the mobile-horizontal doc: a full page in two columns with Done in its header.
         // A phone has no screen mode to choose, and the reduce-motion switch moves here from the pause menu.
+        // Not in the doc: the Multiplayer group under Audio makes the page taller than the screen, so it scrolls.
         void RebuildMobile()
         {
-            const float header = 56f, gutter = 18f, top = 60f, done = 44f;
+            const float header = 56f, gutter = 18f, scrollTop = header + 3f, top = 1f, done = 44f;
             float side = UiProfile.SideInset;
             var page = Ui.Stretch(Ui.Image(_layer, "Page", Ui.Solid, 0, 0, 0, 0, raycast: true).rectTransform);
             page.GetComponent<Image>().color = Ui.Parchment;
@@ -397,22 +558,27 @@ namespace ArcaneGambit.Game
             doneRect.sizeDelta = doneText.rectTransform.sizeDelta = doneSize;
             doneRect.anchoredPosition = new Vector2(width - side - doneSize.x, doneRect.anchoredPosition.y);
 
+            var scroll = Ui.Scroll(page, 0f, scrollTop, width, page.rect.height - scrollTop);
+            scroll.viewport.offsetMax = Vector2.zero;
+            var body = scroll.content;
             float column = (width - side * 2f) * 0.5f - gutter, right = width * 0.5f + gutter;
-            float y = MobileHeading(page, "ui.options.audio", side, top, column);
-            y = MobileToggle(page, side, y, column, "ui.options.sfx", null, _draft.Sfx, true, () =>
+            float y = MobileHeading(body, "ui.options.audio", side, top, column);
+            y = MobileToggle(body, side, y, column, "ui.options.sfx", null, _draft.Sfx, true, () =>
             {
                 _draft.Sfx = !_draft.Sfx;
                 OnOptionChanged();
             });
-            y = MobileSlider(page, side, y, column, "ui.options.master", null, _draft.Master, true, v => _draft.Master = v);
-            y = MobileSlider(page, side, y, column, "ui.options.effects", _draft.Sfx ? null : "ui.options.effectsOff",
+            y = MobileSlider(body, side, y, column, "ui.options.master", null, _draft.Master, true, v => _draft.Master = v);
+            y = MobileSlider(body, side, y, column, "ui.options.effects", _draft.Sfx ? null : "ui.options.effectsOff",
                 _draft.Effects, _draft.Sfx, v => _draft.Effects = v);
-            MobileSlider(page, side, y, column, "ui.options.music", null, _draft.Music, true, v => _draft.Music = v);
+            y = MobileSlider(body, side, y, column, "ui.options.music", null, _draft.Music, true, v => _draft.Music = v);
+            y = MobileHeading(body, "ui.options.multiplayer", side, y, column);
+            float leftEnd = MobileWarName(body, side, y, column);
 
-            y = MobileHeading(page, "ui.options.language", right, top, column);
-            y = MobileLanguage(page, right, y, column);
-            y = MobileHeading(page, "ui.m.options.access", right, y, column);
-            y = MobileToggle(page, right, y, column, "ui.m.options.reduce", "ui.m.options.reduceNote",
+            y = MobileHeading(body, "ui.options.language", right, top, column);
+            y = MobileLanguage(body, right, y, column);
+            y = MobileHeading(body, "ui.m.options.access", right, y, column);
+            y = MobileToggle(body, right, y, column, "ui.m.options.reduce", "ui.m.options.reduceNote",
                 FxSettings.ReduceFlashesAndShakes, true, () =>
                 {
                     FxSettings.ReduceFlashesAndShakes = !FxSettings.ReduceFlashesAndShakes;
@@ -420,17 +586,43 @@ namespace ArcaneGambit.Game
                 });
 
             string restoreLabel = $"<u>{Loc.Get("ui.options.restore")}</u>";
-            var restore = Ui.Image(page, "Restore", Ui.Solid, right, y + 6f, column, 44f, raycast: true);
+            var restore = Ui.Image(body, "Restore", Ui.Solid, right, y + 6f, column, 44f, raycast: true);
             restore.color = Color.clear;
             var restoreText = Ui.Text(restore.transform, restoreLabel, Ui.ItalicFont, 16f, Ui.Rubric, 0f, 0f, column, 44f,
                 TextAlignmentOptions.MidlineLeft);
             restore.rectTransform.sizeDelta = new Vector2(restoreText.GetPreferredValues(restoreLabel).x + 12f, 44f);
             Ui.MakeButton(restore, Restore).transition = Selectable.Transition.None;
+            body.sizeDelta = new Vector2(0f, Mathf.Max(leftEnd, y + 50f) + 12f);
+        }
+
+        float MobileWarName(RectTransform page, float x, float y, float w)
+        {
+            const float row = 58f, modes = 190f, segment = 36f, control = 44f, gap = 10f;
+            float labelWidth = w - modes - 14f;
+            Ui.Text(page, Loc.Get("ui.options.warName"), Ui.BodyFont, 17f, Ui.InkText, x, y + 8f, labelWidth, 22f,
+                TextAlignmentOptions.MidlineLeft).textWrappingMode = TextWrappingModes.NoWrap;
+            var note = Ui.Text(page, Loc.Get("ui.options.warNameNote"), Ui.ItalicFont, 14f, Ui.InkSoft, x, y + 31f,
+                labelWidth, 20f);
+            note.textWrappingMode = TextWrappingModes.NoWrap;
+            AutoSize(note, 11f);
+            NameModes(page, x + w - modes, y + (row - segment) * 0.5f, modes, segment, 15f, false);
+
+            y += row;
+            MobileDivider(page, x, y, w);
+            float fieldWidth = w - control - gap;
+            NameControl(page, x, y + 8f, fieldWidth, control, 17f);
+            DrawButton(page, x + fieldWidth + gap, y + 8f, control);
+            _nameNote = Ui.Text(page, "", Ui.ItalicFont, 14f, Ui.InkSoft, x, y + control + 12f, w, 20f);
+            _nameNote.textWrappingMode = TextWrappingModes.NoWrap;
+            AutoSize(_nameNote, 11f);
+            RefreshName();
+            return y + control + 38f;
         }
 
         // The page has no Apply: Done keeps what was chosen and the back arrow drops it.
         void Done()
         {
+            if (NameProblem != null) return;
             if (_draft.Same(GameSettings.Current)) Close();
             else Apply();
         }

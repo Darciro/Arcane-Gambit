@@ -11,6 +11,8 @@ namespace ArcaneGambit.Rules
         const float Threshold = 0.05f;
         const float Noise = 0.04f;
         const float ReactChance = 0.3f;
+        const float DominionWorth = 0.6f, ZoneUnitWorth = 0.1f;
+        const float Backtrack = 0.3f;
 
         public enum ChoiceKind { Recruit, Move, Capture, Card, EndTurn, React, Foresight }
 
@@ -30,6 +32,8 @@ namespace ArcaneGambit.Rules
         }
 
         readonly Random _rng;
+        int _lastMover = -1;
+        Coord _lastFrom;
 
         public Side Side { get; }
 
@@ -62,6 +66,11 @@ namespace ArcaneGambit.Rules
         public bool Execute(Match m, Choice c)
         {
             if (c == null || !HasDecision(m)) return false;
+            if (c.Kind == ChoiceKind.Move && m.FindUnit(c.UnitId) is Unit mover)
+            {
+                _lastMover = mover.Id;
+                _lastFrom = mover.Pos;
+            }
             return c.Kind switch
             {
                 ChoiceKind.React => m.React(c.Reaction),
@@ -78,21 +87,33 @@ namespace ArcaneGambit.Rules
             foreach (var c in Choices(m)) options.Add((c, Score(m, c, stay, lookAhead: false)));
             options.Sort((a, b) => b.score.CompareTo(a.score));
 
-            Choice best = null;
-            float bestScore = stay + Threshold;
+            Choice best = null, forced = null;
+            float bestScore = stay + Threshold, forcedScore = float.NegativeInfinity;
+            bool mustMove = m.MustMove;
             for (int i = 0; i < options.Count; i++)
             {
                 var (choice, score) = options[i];
                 if (i < Shortlist) score = Math.Max(score, Score(m, choice, stay, lookAhead: true));
                 score += (float)_rng.NextDouble() * Noise;
+                // The move is mandatory now, so with nothing to gain a unit would step back and forth for ever.
+                if (choice.Kind == ChoiceKind.Move && choice.UnitId == _lastMover && choice.To == _lastFrom) score -= Backtrack;
                 if (score > bestScore)
                 {
                     best = choice;
                     bestScore = score;
                 }
+                if (mustMove && IsMove(choice) && score > forcedScore)
+                {
+                    forced = choice;
+                    forcedScore = score;
+                }
             }
-            return best;
+            // The turn cannot end before its move, so when nothing beats standing still the least bad move is made.
+            return best ?? forced;
         }
+
+        static bool IsMove(Choice c) => c.Kind is ChoiceKind.Recruit or ChoiceKind.Move or ChoiceKind.Capture
+            || (c.Kind == ChoiceKind.Card && Match.CountsAsMove(c.Card));
 
         CardId? ChooseReaction(Match m)
         {
@@ -232,6 +253,9 @@ namespace ArcaneGambit.Rules
             score -= foe.Hand.Count * 0.45f;
             score += MoraleWorth(me.Morale, holdsReaction) - MoraleWorth(foe.Morale, foe.Hand.Count > 0);
 
+            int zone = m.Dominion(Side) - m.Dominion(Side.Other());
+            score += ZoneUnitWorth * zone + Math.Sign(zone) * DominionWorth;
+
             return score - Danger(m, me, mySovereign) + Pressure(m);
         }
 
@@ -254,6 +278,7 @@ namespace ArcaneGambit.Rules
             if (u.HasLance) value += 0.5f;
             if (u.HasHorseshoes) value += 0.3f;
             if (u.HasBanner) value += 0.4f;
+            if (u.HasPiercing) value += 0.3f;
             return value;
         }
 
@@ -286,6 +311,8 @@ namespace ArcaneGambit.Rules
             CardId.HeroicInterposition => 0.7f,
             CardId.CloseRanks => 0.6f,
             CardId.VigilSeal => 0.6f,
+            CardId.DisperseRanks => 0.5f,
+            CardId.WarAlarm => 0.5f,
             _ => 0.4f,
         };
 
@@ -378,6 +405,7 @@ namespace ArcaneGambit.Rules
                 if (me.Morale < CardCatalog.Get(id).Cost) continue;
                 if (id == CardId.RaiseShields && u.Type == UnitType.Infantry) return true;
                 if (id == CardId.OrganizedRetreat && m.RetreatSquare(u).HasValue) return true;
+                if (id == CardId.DisperseRanks && u.Type == UnitType.Infantry && m.SidestepSquare(u).HasValue) return true;
             }
             return false;
         }

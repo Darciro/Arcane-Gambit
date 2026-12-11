@@ -10,6 +10,9 @@ namespace ArcaneGambit.Game
         public bool Sfx, VSync;
         public int Master, Effects, Music;
         public string Language;
+        /// <summary>Whether online matches use <see cref="WarName"/> instead of a name drawn for each room.</summary>
+        public bool ChosenName;
+        public string WarName;
         public DisplayMode Mode;
         public int Width, Height;
 
@@ -18,7 +21,8 @@ namespace ArcaneGambit.Game
 
         public bool Same(in GameOptions other) =>
             Sfx == other.Sfx && VSync == other.VSync && Master == other.Master && Effects == other.Effects
-            && Music == other.Music && Language == other.Language && SameScreen(other);
+            && Music == other.Music && Language == other.Language && ChosenName == other.ChosenName
+            && WarName == other.WarName && SameScreen(other);
     }
 
     /// <summary>The player's options: saved in PlayerPrefs, applied when the game opens and from the Options modal.</summary>
@@ -48,6 +52,8 @@ namespace ArcaneGambit.Game
             Effects = 70,
             Music = 50,
             Language = Loc.DefaultLanguage,
+            ChosenName = false,
+            WarName = "",
             Mode = DisplayMode.Fullscreen,
             Width = Desktop.x,
             Height = Desktop.y,
@@ -66,6 +72,8 @@ namespace ArcaneGambit.Game
                 Effects = Volume("effects", d.Effects),
                 Music = Volume("music", d.Music),
                 Language = PlayerPrefs.GetString(Prefix + "language", d.Language),
+                ChosenName = PlayerPrefs.GetInt(Prefix + "warNameChosen", 0) == 1,
+                WarName = PlayerPrefs.GetString(Prefix + "warName", d.WarName),
                 Mode = (DisplayMode)Mathf.Clamp(PlayerPrefs.GetInt(Prefix + "mode", 0), 0, 2),
             };
             if (!Loc.Has(o.Language)) o.Language = Loc.DefaultLanguage;
@@ -116,6 +124,8 @@ namespace ArcaneGambit.Game
             PlayerPrefs.SetInt(Prefix + "effects", options.Effects);
             PlayerPrefs.SetInt(Prefix + "music", options.Music);
             PlayerPrefs.SetString(Prefix + "language", options.Language);
+            PlayerPrefs.SetInt(Prefix + "warNameChosen", options.ChosenName ? 1 : 0);
+            PlayerPrefs.SetString(Prefix + "warName", options.WarName ?? "");
             PlayerPrefs.SetInt(Prefix + "mode", (int)options.Mode);
             PlayerPrefs.Save();
         }
