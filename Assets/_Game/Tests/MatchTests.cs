@@ -34,8 +34,8 @@ namespace ArcaneGambit.Tests
             Assert.That(m.Current, Is.EqualTo(Side.White));
             Assert.That(m.CurrentPlayer.Morale, Is.EqualTo(2));
             Assert.That(m.CurrentPlayer.MoveMade, Is.False);
-            Assert.That(m.CurrentPlayer.Hand.Count, Is.EqualTo(Match.StartingHand + 1));
-            Assert.That(m.Get(Side.Black).Hand.Count, Is.EqualTo(Match.StartingHand));
+            Assert.That(m.CurrentPlayer.Hand.Count, Is.EqualTo(1));
+            Assert.That(m.Get(Side.Black).Hand.Count, Is.EqualTo(0));
         }
 
         [Test]

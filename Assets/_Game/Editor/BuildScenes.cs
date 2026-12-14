@@ -10,7 +10,7 @@ namespace ArcaneGambit.EditorTools
 {
     /// <summary>
     /// SceneManager.LoadScene only finds scenes listed in the build settings, and the first one listed is where a
-    /// build starts: the brand intro must lead, then the menu, the match and the deck builder. Scenes added later by
+    /// build starts: the brand intro must lead, then the menu, the match, the deck builder and the manual. Scenes added later by
     /// hand are kept after them. Unity's splash also gets the brand's graphite, so it hands over to the intro without
     /// a flash. The Playground is listed too, so the Editor can load it, but only development builds take it along.
     /// </summary>
@@ -20,7 +20,7 @@ namespace ArcaneGambit.EditorTools
         static readonly string[] Required =
         {
             "Assets/Scenes/Boot.unity", "Assets/Scenes/MainMenu.unity", "Assets/Scenes/Main.unity",
-            "Assets/Scenes/Deck.unity", DevOnlyScene,
+            "Assets/Scenes/Deck.unity", "Assets/Scenes/HowToPlay.unity", DevOnlyScene,
         };
 
         internal const string DevOnlyScene = "Assets/Scenes/Playground.unity";

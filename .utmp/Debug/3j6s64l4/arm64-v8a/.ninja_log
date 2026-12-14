@@ -1,23 +1,23 @@
 # ninja log v5
-5	633	1795123233918115451	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	5d2f559b725f627e
-5	604	1795123233886823992	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	868027b071c2ded2
-6	587	1795123233868617331	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	8e624c3c03761cd5
-5	594	1795123233877589849	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	4b2c238f5adb3610
-5	555	1795123233840757654	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	dbcb7c317919832d
-5	547	1795123233831874886	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	c015fc465e2fe558
-101	197	1795123233466090132	/Users/ricardocarvalho/Projects/Arcane Gambit/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/Debug/3j6s64l4/obj/arm64-v8a/libswappywrapper.so	16f1926de4c44fd0
-5	520	1795123233805074457	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	1cb67985b1806989
-6	101	1795123233387810658	FramePacing/CMakeFiles/swappywrapper.dir/UnitySwappyWrapper.cpp.o	98c897374442f276
-633	671	1795123233956267351	/Users/ricardocarvalho/Projects/Arcane Gambit/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/Debug/3j6s64l4/obj/arm64-v8a/libgame.so	c3323e20c4b14c69
-6	548	1795123233833026258	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	ed0d5baa83095684
-4	174	1796922736635450783	FramePacing/CMakeFiles/swappywrapper.dir/UnitySwappyWrapper.cpp.o	98c897374442f276
-174	272	1796922736717778348	/Users/ricardocarvalho/Projects/Arcane Gambit/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/Debug/3j6s64l4/obj/arm64-v8a/libswappywrapper.so	16f1926de4c44fd0
-5	579	1796922737037675281	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	1cb67985b1806989
-5	597	1796922737052448255	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	dbcb7c317919832d
 4	608	1796922737066141682	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	ed0d5baa83095684
-4	614	1796922737071913996	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	c015fc465e2fe558
-5	622	1796922737081988576	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	4b2c238f5adb3610
-4	644	1796922737103246033	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	868027b071c2ded2
-4	648	1796922737108776637	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	8e624c3c03761cd5
-4	672	1796922737132571395	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	5d2f559b725f627e
 673	708	1796922737167760488	/Users/ricardocarvalho/Projects/Arcane Gambit/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/Debug/3j6s64l4/obj/arm64-v8a/libgame.so	c3323e20c4b14c69
+4	174	1796922736635450783	FramePacing/CMakeFiles/swappywrapper.dir/UnitySwappyWrapper.cpp.o	98c897374442f276
+5	579	1796922737037675281	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	1cb67985b1806989
+174	272	1796922736717778348	/Users/ricardocarvalho/Projects/Arcane Gambit/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/Debug/3j6s64l4/obj/arm64-v8a/libswappywrapper.so	16f1926de4c44fd0
+4	614	1796922737071913996	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	c015fc465e2fe558
+5	597	1796922737052448255	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	dbcb7c317919832d
+5	622	1796922737081988576	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	4b2c238f5adb3610
+4	648	1796922737108776637	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	8e624c3c03761cd5
+4	644	1796922737103246033	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	868027b071c2ded2
+4	672	1796922737132571395	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	5d2f559b725f627e
+11	195	1797024268576622727	FramePacing/CMakeFiles/swappywrapper.dir/UnitySwappyWrapper.cpp.o	98c897374442f276
+197	319	1797024268674412833	/Users/ricardocarvalho/Projects/Arcane Gambit/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/Debug/3j6s64l4/obj/arm64-v8a/libswappywrapper.so	16f1926de4c44fd0
+9	697	1797024269071411668	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	c015fc465e2fe558
+8	710	1797024269087530001	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	dbcb7c317919832d
+9	714	1797024269092017056	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	ed0d5baa83095684
+7	728	1797024269107125197	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	1cb67985b1806989
+7	749	1797024269127971415	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	4b2c238f5adb3610
+10	790	1797024269156894674	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	8e624c3c03761cd5
+8	811	1797024269190155241	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	868027b071c2ded2
+7	839	1797024269217404859	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	5d2f559b725f627e
+839	880	1797024269259303250	/Users/ricardocarvalho/Projects/Arcane Gambit/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/Debug/3j6s64l4/obj/arm64-v8a/libgame.so	c3323e20c4b14c69

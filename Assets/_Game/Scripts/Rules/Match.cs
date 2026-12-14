@@ -10,7 +10,6 @@ namespace ArcaneGambit.Rules
         public const int MaxMorale = 8;
         public const int MoralePerTurn = 2;
         public const int DominionMorale = 1;
-        public const int StartingHand = 4;
         public const int ShotRange = 3;
         public const int SightRange = 2;
         public const int FireballRange = 2;
@@ -57,6 +56,8 @@ namespace ArcaneGambit.Rules
         public Side? Winner { get; private set; }
         public PendingCapture Pending { get; private set; }
         public CardId ForesightCard { get; private set; }
+        /// <summary>The pending choice is the Strategist's War Council, not a card; ForesightCard is then meaningless.</summary>
+        public bool ForesightBySovereign { get; private set; }
 
         public IReadOnlyList<Unit> Units => _units;
         public IReadOnlyList<Marker> Markers => _markers;
@@ -87,10 +88,15 @@ namespace ArcaneGambit.Rules
         public static Match CreateDefault(int seed) =>
             new Match(seed, CardCatalog.Vanguard(), CardCatalog.Bastion());
 
-        public Match(int seed, IEnumerable<CardId> whiteDeck, IEnumerable<CardId> blackDeck, bool standardSetup = true)
+        public Match(int seed, IEnumerable<CardId> whiteDeck, IEnumerable<CardId> blackDeck, bool standardSetup = true,
+            SovereignId whiteSovereign = SovereignId.None, SovereignId blackSovereign = SovereignId.None)
         {
             _rng = new Random(seed);
-            _players = new[] { new Player(Side.White), new Player(Side.Black) };
+            _players = new[]
+            {
+                new Player(Side.White) { Sovereign = whiteSovereign },
+                new Player(Side.Black) { Sovereign = blackSovereign },
+            };
             SetupPlayer(Get(Side.White), whiteDeck);
             SetupPlayer(Get(Side.Black), blackDeck);
 
@@ -126,6 +132,7 @@ namespace ArcaneGambit.Rules
             Phase = source.Phase;
             Winner = source.Winner;
             ForesightCard = source.ForesightCard;
+            ForesightBySovereign = source.ForesightBySovereign;
 
             var pc = source.Pending;
             if (pc != null)
@@ -143,7 +150,8 @@ namespace ArcaneGambit.Rules
                 Morale = source.Morale, MoveMade = source.MoveMade, BannerUsed = source.BannerUsed,
                 ExtraMoves = source.ExtraMoves, ExtraMoveCard = source.ExtraMoveCard, WagonReady = source.WagonReady,
                 CapturedThisTurn = source.CapturedThisTurn, CaptorId = source.CaptorId,
-                WorstDeficit = source.WorstDeficit,
+                WorstDeficit = source.WorstDeficit, Sovereign = source.Sovereign,
+                SovereignUsed = source.SovereignUsed, SovereignMoves = source.SovereignMoves,
             };
             foreach (var pair in source.Reserve) p.Reserve[pair.Key] = pair.Value;
             p.Deck.AddRange(source.Deck);
@@ -166,7 +174,6 @@ namespace ArcaneGambit.Rules
                 int j = _rng.Next(i + 1);
                 (player.Deck[i], player.Deck[j]) = (player.Deck[j], player.Deck[i]);
             }
-            for (int i = 0; i < StartingHand; i++) Draw(player);
         }
 
         public Unit At(Coord c)
@@ -240,11 +247,15 @@ namespace ArcaneGambit.Rules
                 : !capture;
         }
 
-        // The extra move is spent first whenever it applies, since the turn's own move can do everything it can.
+        // The narrowest allowance that covers the move goes first: Forced March, the Sovereign's, Advance Signal,
+        // and the turn's own move last, since it can do everything the others can.
         void SpendMove(Unit u, bool capture)
         {
             var p = CurrentPlayer;
-            if (ExtraMoveFor(u, capture)) p.ExtraMoves--;
+            bool extra = ExtraMoveFor(u, capture);
+            if (extra && p.ExtraMoveCard != CardId.AdvanceSignal) p.ExtraMoves--;
+            else if (!capture && p.SovereignMoves > 0) p.SovereignMoves--;
+            else if (extra) p.ExtraMoves--;
             else p.MoveMade = true;
         }
 
@@ -271,7 +282,8 @@ namespace ArcaneGambit.Rules
         public List<Coord> MoveTargets(Unit u)
         {
             if (!CanAct(u)) return new List<Coord>();
-            var result = MoveLeft || ExtraMoveFor(u, capture: false) ? Reach(u, captures: false) : new List<Coord>();
+            bool allowed = MoveLeft || CurrentPlayer.SovereignMoves > 0 || ExtraMoveFor(u, capture: false);
+            var result = allowed ? Reach(u, captures: false) : new List<Coord>();
             if (CanStep(u)) result.AddRange(StepSquares(u));
             return result;
         }
@@ -389,7 +401,7 @@ namespace ArcaneGambit.Rules
             var p = CurrentPlayer;
             return Phase == Phase.Maneuvers && type != UnitType.Sovereign
                 && p.Reserve.TryGetValue(type, out int left) && left > 0
-                && p.Morale >= Cost(type) && !p.MoveMade && RecruitSquares().Count > 0;
+                && p.Morale >= Cost(type) && (!p.MoveMade || p.SovereignMoves > 0) && RecruitSquares().Count > 0;
         }
 
         public Unit Place(Side side, UnitType type, Coord c)
@@ -405,7 +417,8 @@ namespace ArcaneGambit.Rules
             var p = CurrentPlayer;
             p.Morale -= Cost(type);
             p.Reserve[type]--;
-            p.MoveMade = true;
+            if (p.SovereignMoves > 0) p.SovereignMoves--;
+            else p.MoveMade = true;
             var u = Place(Current, type, c);
             u.RecruitedTurn = Turn;
             AddLog(LogKind.Recruited, Current, unit: type, to: c);
@@ -759,6 +772,7 @@ namespace ArcaneGambit.Rules
             {
                 each.CapturedThisTurn = false;
                 each.CaptorId = 0;
+                each.SovereignMoves = 0;
             }
             p.MoveMade = p.BannerUsed = false;
             p.ExtraMoves = 0;
@@ -1426,6 +1440,7 @@ namespace ArcaneGambit.Rules
         void OpenForesight(CardId card)
         {
             ForesightCard = card;
+            ForesightBySovereign = false;
             Phase = Phase.Foresight;
         }
 
@@ -1434,7 +1449,7 @@ namespace ArcaneGambit.Rules
             if (Phase != Phase.Foresight || index < 0 || index >= _foresight.Count) return false;
             var p = CurrentPlayer;
             var chosen = _foresight[index];
-            switch (ForesightCard)
+            switch (ForesightBySovereign ? (CardId?)null : ForesightCard)
             {
                 case CardId.OracleEcho:
                     p.Discard.Remove(chosen);
@@ -1457,8 +1472,144 @@ namespace ArcaneGambit.Rules
             }
             _foresight.Clear();
             Phase = Phase.Maneuvers;
-            // Card = the card that opened the choice.
-            AddLog(LogKind.ForesightDrawn, Current, card: ForesightCard);
+            // Card = the card that opened the choice; Flag = it was the War Council instead, and Card is unset.
+            AddLog(LogKind.ForesightDrawn, Current, card: ForesightBySovereign ? default : ForesightCard,
+                flag: ForesightBySovereign);
+            ForesightBySovereign = false;
+            return true;
+        }
+
+        public SovereignStatus SovereignState(Side side)
+        {
+            var p = Get(side);
+            if (p.Sovereign == SovereignId.None) return SovereignStatus.NoPower;
+            if (p.SovereignUsed) return SovereignStatus.Used;
+            if (Phase == Phase.GameOver) return SovereignStatus.WrongPhase;
+            if (Current != side) return SovereignStatus.NotYourTurn;
+            if (Phase != Phase.Maneuvers) return SovereignStatus.WrongPhase;
+            return p.Sovereign switch
+            {
+                SovereignId.Conqueror => HasSovereignMove() ? SovereignStatus.Ready : SovereignStatus.NoTarget,
+                SovereignId.Guardian => GuardTargets(side).Count > 0 ? SovereignStatus.Ready : SovereignStatus.NoTarget,
+                SovereignId.Strategist => p.Deck.Count > 0 ? SovereignStatus.Ready : SovereignStatus.EmptyDeck,
+                SovereignId.Arcane => _conditions.Count > 0 || DispelMarkers().Count > 0
+                    ? SovereignStatus.Ready : SovereignStatus.NoTarget,
+                SovereignId.Diplomat => p.Morale < MaxMorale ? SovereignStatus.Ready : SovereignStatus.MoraleFull,
+                _ => SovereignStatus.NoPower,
+            };
+        }
+
+        bool HasSovereignMove()
+        {
+            var p = CurrentPlayer;
+            foreach (var type in Recruitable)
+                if (p.Reserve.TryGetValue(type, out int left) && left > 0 && p.Morale >= Cost(type)
+                    && RecruitSquares().Count > 0) return true;
+            foreach (var u in _units)
+                if (CanAct(u) && Reach(u, captures: false).Count > 0) return true;
+            return false;
+        }
+
+        /// <summary>The side's Infantry next to its Sovereign, diagonals included, still without Protection.</summary>
+        public List<Unit> GuardTargets(Side side)
+        {
+            var result = new List<Unit>();
+            var sovereign = _units.Find(u => u.Side == side && u.Type == UnitType.Sovereign);
+            if (sovereign == null) return result;
+            foreach (var u in _units)
+                if (u.Side == side && u.Type == UnitType.Infantry && u.Protection == 0
+                    && Distance(u.Pos, sovereign.Pos) == 1) result.Add(u);
+            return result;
+        }
+
+        /// <summary>Markers the Arcane can lift: anything built or thrown, never the storm's lightning.</summary>
+        public List<Marker> DispelMarkers() => _markers.FindAll(m => m.Kind != MarkerKind.Lightning);
+
+        /// <summary>
+        /// Spends the current player's once-per-match power. The Guardian names the Infantry's square; the Arcane names
+        /// either a condition or a marker by square and kind. False, with nothing changed, when it cannot resolve.
+        /// </summary>
+        public bool UseSovereign(Coord? square = null, MarkerKind? marker = null, CardId? condition = null)
+        {
+            if (SovereignState(Current) != SovereignStatus.Ready) return false;
+            var p = CurrentPlayer;
+            var power = p.Sovereign;
+            switch (power)
+            {
+                case SovereignId.Conqueror:
+                    p.SovereignUsed = true;
+                    p.SovereignMoves = 1;
+                    AddLog(LogKind.SovereignPower, Current, power: power);
+                    break;
+
+                case SovereignId.Guardian:
+                {
+                    var target = square is Coord c ? At(c) : null;
+                    if (target == null || !GuardTargets(Current).Contains(target)) return false;
+                    p.SovereignUsed = true;
+                    // Unit/To = the Infantry that is now protected.
+                    AddLog(LogKind.SovereignPower, Current, unit: target.Type, to: target.Pos, power: power);
+                    Equip(target, u => u.Protection = 1);
+                    break;
+                }
+
+                case SovereignId.Strategist:
+                {
+                    p.SovereignUsed = true;
+                    int count = Math.Min(3, p.Deck.Count);
+                    // Amount = cards looked at, the only thing the opponent learns.
+                    AddLog(LogKind.SovereignPower, Current, amount: count, power: power);
+                    if (count == 1)
+                    {
+                        Draw(p);
+                        AddLog(LogKind.ForesightDrawn, Current, flag: true);
+                        break;
+                    }
+                    _foresight.Clear();
+                    for (int i = 0; i < count; i++)
+                    {
+                        _foresight.Add(p.Deck[p.Deck.Count - 1]);
+                        p.Deck.RemoveAt(p.Deck.Count - 1);
+                    }
+                    ForesightCard = default;
+                    ForesightBySovereign = true;
+                    Phase = Phase.Foresight;
+                    break;
+                }
+
+                case SovereignId.Arcane:
+                    if (condition is CardId card)
+                    {
+                        if (!_conditions.Contains(card) || square != null || marker != null) return false;
+                        p.SovereignUsed = true;
+                        // Card = the condition dispelled; its own WeatherCleared entry follows.
+                        AddLog(LogKind.SovereignPower, Current, card: card, power: power);
+                        RemoveCondition(card, displaced: false);
+                        break;
+                    }
+                    if (square is not Coord at || marker is not MarkerKind kind || kind == MarkerKind.Lightning) return false;
+                    int index = _markers.FindIndex(m => m.Pos == at && m.Kind == kind);
+                    if (index < 0) return false;
+                    p.SovereignUsed = true;
+                    // Flag = a marker went, of kind Amount on square To.
+                    AddLog(LogKind.SovereignPower, Current, to: at, amount: (int)kind, flag: true, power: power);
+                    _markers.RemoveAt(index);
+                    Emit(EventKind.MarkerRemoved, -1, at, at);
+                    break;
+
+                case SovereignId.Diplomat:
+                {
+                    p.SovereignUsed = true;
+                    int before = p.Morale;
+                    p.Morale = Math.Min(MaxMorale, p.Morale + 2);
+                    // Amount = Morale actually gained.
+                    AddLog(LogKind.SovereignPower, Current, amount: p.Morale - before, power: power);
+                    break;
+                }
+
+                default:
+                    return false;
+            }
             return true;
         }
 
@@ -1480,8 +1631,9 @@ namespace ArcaneGambit.Rules
         }
 
         void AddLog(LogKind kind, Side side, UnitType unit = default, Coord from = default, Coord to = default,
-            UnitType otherUnit = default, CardId card = default, int amount = 0, bool flag = false) =>
-            _log.Add(new LogEntry(Turn, kind, side, unit, from, to, otherUnit, card, amount, flag));
+            UnitType otherUnit = default, CardId card = default, int amount = 0, bool flag = false,
+            SovereignId power = default) =>
+            _log.Add(new LogEntry(Turn, kind, side, unit, from, to, otherUnit, card, amount, flag, power));
 
         void Emit(EventKind kind, int unitId = -1, Coord from = default, Coord to = default) =>
             _events.Add(new MatchEvent(kind, unitId, from, to));

@@ -13,16 +13,31 @@ namespace ArcaneGambit.Tests
             Ai.ChoiceKind.Card => Command.Play(c.Card, c.Picks),
             Ai.ChoiceKind.React => Command.React(c.Reaction),
             Ai.ChoiceKind.Foresight => Command.Foresight(c.Index),
+            Ai.ChoiceKind.Sovereign => Command.Sovereign(c.Picks.Length == 1 ? c.Picks[0] : (Coord?)null,
+                c.Index >= 0 ? (MarkerKind)c.Index : (MarkerKind?)null, c.Condition),
             _ => Command.EndTurn(),
         };
 
         [TestCase(3)]
         [TestCase(41)]
         [TestCase(2026)]
-        public void SameSeedAndCommands_KeepBothMatchesIdentical(int seed)
+        public void SameSeedAndCommands_KeepBothMatchesIdentical(int seed) =>
+            PlayInLockstep(seed, Match.CreateDefault(seed), Match.CreateDefault(seed));
+
+        [TestCase(5, SovereignId.Conqueror, SovereignId.Guardian)]
+        [TestCase(77, SovereignId.Strategist, SovereignId.Strategist)]
+        [TestCase(910, SovereignId.Arcane, SovereignId.Diplomat)]
+        public void Sovereigns_KeepBothMatchesIdentical(int seed, SovereignId white, SovereignId black)
         {
-            var host = Match.CreateDefault(seed);
-            var guest = Match.CreateDefault(seed);
+            Match Make() => new Match(seed, CardCatalog.Vanguard(), CardCatalog.Bastion(), true, white, black);
+            var host = Make();
+            PlayInLockstep(seed, host, Make());
+            Assert.That(host.Get(Side.White).Sovereign, Is.EqualTo(white));
+            Assert.That(host.Get(Side.Black).Sovereign, Is.EqualTo(black));
+        }
+
+        static void PlayInLockstep(int seed, Match host, Match guest)
+        {
             var ais = new[] { new Ai(Side.White, seed), new Ai(Side.Black, seed + 1) };
 
             for (int step = 0; step < 600 && Lockstep.Actor(host) is Side actor; step++)

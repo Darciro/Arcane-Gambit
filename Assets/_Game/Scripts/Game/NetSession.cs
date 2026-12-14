@@ -29,7 +29,8 @@ namespace ArcaneGambit.Game
         public static readonly int[] TurnOptions = { 60, 90, 120 };
         const int DefaultTurnSeconds = 90;
         const string HelloMessage = "ag.hello", WelcomeMessage = "ag.welcome", ConfigMessage = "ag.config",
-            StartMessage = "ag.start", CommandMessage = "ag.command", RejectMessage = "ag.reject", NameMessage = "ag.name";
+            StartMessage = "ag.start", CommandMessage = "ag.command", RejectMessage = "ag.reject", NameMessage = "ag.name",
+            SovereignMessage = "ag.sovereign";
         const int NameBufferSize = 64, NameBufferMax = 256;
 
         public readonly struct Inbound
@@ -78,6 +79,8 @@ namespace ArcaneGambit.Game
         public string DepartedName { get; private set; }
         /// <summary>The other commander's career level, as their game reports it; 0 until they arrive.</summary>
         public int OpponentLevel { get; private set; }
+        /// <summary>The specialization the opponent confirmed for this match; None until it arrives.</summary>
+        public SovereignId OpponentSovereign { get; private set; }
         /// <summary>A drawn name can be drawn again until the countdown starts; a chosen one stays.</summary>
         public bool CanRedraw => State is NetState.Hosting or NetState.Guest && !GameSettings.Current.ChosenName;
         /// <summary>Seconds until the battle loads; the last <see cref="BattleCrySeconds"/> are the call to arms.</summary>
@@ -280,6 +283,14 @@ namespace ArcaneGambit.Game
 
         public bool TryReceive(out Inbound message) => _inbox.TryDequeue(out message);
 
+        /// <summary>Sends the confirmed specialization by its stable key, never by enum value.</summary>
+        public void SendSovereign(SovereignId id)
+        {
+            using var writer = new FastBufferWriter(NameBufferSize, Allocator.Temp, NameBufferMax);
+            writer.WriteValueSafe(SovereignCatalog.Key(id));
+            Post(SovereignMessage, IsHost ? _guest : NetworkManager.ServerClientId, writer);
+        }
+
         async Task<CancellationToken> Restart(NetState next)
         {
             _cancel?.Cancel();
@@ -290,6 +301,7 @@ namespace ArcaneGambit.Game
             _guest = ulong.MaxValue;
             _opponentName = null;
             OpponentLevel = 0;
+            OpponentSovereign = SovereignId.None;
             _inbox.Clear();
             Error = null;
             SetState(next);
@@ -390,6 +402,7 @@ namespace ArcaneGambit.Game
             messages.RegisterNamedMessageHandler(CommandMessage, OnCommand);
             messages.RegisterNamedMessageHandler(RejectMessage, OnReject);
             messages.RegisterNamedMessageHandler(NameMessage, OnName);
+            messages.RegisterNamedMessageHandler(SovereignMessage, OnSovereign);
         }
 
         // The guest greets once connected, so the host never writes to a guest that cannot read yet.
@@ -472,9 +485,22 @@ namespace ArcaneGambit.Game
             if (!_network.IsServer && State == NetState.Guest) StartCountdown();
         }
 
+        // Kept outside the inbox, which Begin clears: the faster side may confirm before the other has loaded.
+        void OnSovereign(ulong sender, FastBufferReader reader)
+        {
+            if (State is not (NetState.Countdown or NetState.Playing)) return;
+            if (_network.IsServer && sender != _guest) return;
+            reader.ReadValueSafe(out string key);
+            var id = SovereignCatalog.Parse(key);
+            if (!SovereignCatalog.IsSelectable(id)) return;
+            OpponentSovereign = id;
+            Changed?.Invoke();
+        }
+
         // Both sides count down on their own clock from the same message, so they reach the battle together.
         void StartCountdown()
         {
+            OpponentSovereign = SovereignId.None;
             _countdownEnd = Time.unscaledTime + CountdownSeconds + BattleCrySeconds;
             SetState(NetState.Countdown);
         }

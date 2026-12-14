@@ -70,6 +70,9 @@ namespace ArcaneGambit.Game
                 case LogKind.ForesightDrawn when e.Side == _human:
                     _drawn++;
                     break;
+                case LogKind.SovereignPower when e.Side == _human && e.Power == SovereignId.Diplomat:
+                    _moraleGain += e.Amount;
+                    break;
             }
         }
 

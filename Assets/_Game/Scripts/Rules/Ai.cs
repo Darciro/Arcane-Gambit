@@ -13,8 +13,11 @@ namespace ArcaneGambit.Rules
         const float ReactChance = 0.3f;
         const float DominionWorth = 0.6f, ZoneUnitWorth = 0.1f;
         const float Backtrack = 0.3f;
+        // An unspent power is worth keeping until it buys at least this much.
+        const float PowerWorth = 0.45f;
+        const int OpeningRounds = 2;
 
-        public enum ChoiceKind { Recruit, Move, Capture, Card, EndTurn, React, Foresight }
+        public enum ChoiceKind { Recruit, Move, Capture, Card, EndTurn, React, Foresight, Sovereign }
 
         /// <summary>A decision made by <see cref="Plan"/>, shown to the player before <see cref="Execute"/> applies it.</summary>
         public sealed class Choice
@@ -27,6 +30,8 @@ namespace ArcaneGambit.Rules
             public Coord[] Picks;
             public CardId? Reaction;
             public int Index;
+            /// <summary>The condition the Arcane dispels.</summary>
+            public CardId? Condition;
 
             public bool IsAttack => Kind == ChoiceKind.Capture || (Kind == ChoiceKind.Card && Match.DeclaresCapture(Card));
         }
@@ -93,7 +98,9 @@ namespace ArcaneGambit.Rules
             for (int i = 0; i < options.Count; i++)
             {
                 var (choice, score) = options[i];
-                if (i < Shortlist) score = Math.Max(score, Score(m, choice, stay, lookAhead: true));
+                // A power is worth its follow-up (the Conqueror's move most of all), so it always looks one step on.
+                if (i < Shortlist || choice.Kind == ChoiceKind.Sovereign)
+                    score = Math.Max(score, Score(m, choice, stay, lookAhead: true));
                 score += (float)_rng.NextDouble() * Noise;
                 // The move is mandatory now, so with nothing to gain a unit would step back and forth for ever.
                 if (choice.Kind == ChoiceKind.Move && choice.UnitId == _lastMover && choice.To == _lastFrom) score -= Backtrack;
@@ -198,8 +205,56 @@ namespace ArcaneGambit.Rules
             var seen = new HashSet<CardId>();
             foreach (var id in m.CurrentPlayer.Hand)
                 if (seen.Add(id) && m.CanPlay(id)) AddCardChoices(m, id, new List<Coord>(), list);
+            AddSovereignChoices(m, list);
             return list;
         }
+
+        static void AddSovereignChoices(Match m, List<Choice> list)
+        {
+            var p = m.CurrentPlayer;
+            if (m.SovereignState(m.Current) != SovereignStatus.Ready) return;
+            switch (p.Sovereign)
+            {
+                case SovereignId.Conqueror:
+                    // Granted while the turn's own move is still free, it would only stand in for that move.
+                    if (p.MoveMade) list.Add(SovereignChoice());
+                    break;
+                case SovereignId.Guardian:
+                    // Protection is worth the same everywhere on paper; it is only spent where a capture looms.
+                    foreach (var u in m.GuardTargets(m.Current))
+                        if (m.IsThreatened(u)) list.Add(SovereignChoice(u.Pos));
+                    break;
+                // Both pay off at once in the opening, so they would always be spent there and never saved.
+                case SovereignId.Strategist:
+                    if (m.Round > OpeningRounds) list.Add(SovereignChoice());
+                    break;
+                case SovereignId.Diplomat:
+                    if (m.Round > OpeningRounds && p.Morale + 2 <= Match.MaxMorale && p.Hand.Exists(id => CardCatalog.Get(id).Cost > p.Morale
+                        && CardCatalog.Get(id).Cost <= p.Morale + 2)) list.Add(SovereignChoice());
+                    break;
+                case SovereignId.Arcane:
+                    foreach (var card in m.Conditions)
+                    {
+                        var choice = SovereignChoice();
+                        choice.Condition = card;
+                        list.Add(choice);
+                    }
+                    foreach (var marker in m.DispelMarkers()) list.Add(SovereignChoice(marker.Pos, (int)marker.Kind));
+                    break;
+                default:
+                    list.Add(SovereignChoice());
+                    break;
+            }
+        }
+
+        static Choice SovereignChoice(Coord? square = null, int marker = -1) => new Choice
+        {
+            Kind = ChoiceKind.Sovereign, Index = marker,
+            Picks = square is Coord c ? new[] { c } : new Coord[0],
+        };
+
+        static bool UseSovereign(Match m, Choice c) => m.UseSovereign(
+            c.Picks.Length == 1 ? c.Picks[0] : (Coord?)null, c.Index >= 0 ? (MarkerKind)c.Index : (MarkerKind?)null, c.Condition);
 
         static void AddCardChoices(Match m, CardId id, List<Coord> picks, List<Choice> list)
         {
@@ -220,6 +275,7 @@ namespace ArcaneGambit.Rules
             ChoiceKind.Move => m.Move(m.FindUnit(c.UnitId), c.To),
             ChoiceKind.Capture => m.DeclareCapture(m.FindUnit(c.UnitId), c.To),
             ChoiceKind.Card => m.PlayCard(c.Card, c.Picks),
+            ChoiceKind.Sovereign => UseSovereign(m, c),
             _ => false,
         };
 
@@ -252,6 +308,9 @@ namespace ArcaneGambit.Rules
             }
             score -= foe.Hand.Count * 0.45f;
             score += MoraleWorth(me.Morale, holdsReaction) - MoraleWorth(foe.Morale, foe.Hand.Count > 0);
+
+            if (me.Sovereign != SovereignId.None && !me.SovereignUsed) score += PowerWorth;
+            if (foe.Sovereign != SovereignId.None && !foe.SovereignUsed) score -= PowerWorth;
 
             int zone = m.Dominion(Side) - m.Dominion(Side.Other());
             score += ZoneUnitWorth * zone + Math.Sign(zone) * DominionWorth;

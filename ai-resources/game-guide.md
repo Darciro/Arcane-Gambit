@@ -128,14 +128,14 @@ Ordem exata no construtor de `Match`:
 
 1. Um gerador aleatório é criado a partir da **seed** da partida.
 2. Cada jogador recebe a reserva da [seção 3.2](#32-exércitos-e-reserva) e o próprio baralho. O baralho é embaralhado com Fisher–Yates, primeiro o do Branco e depois o do Negro.
-3. Cada jogador compra **4 cartas** (`StartingHand = 4`).
+3. Ninguém compra cartas na montagem: os dois começam com a **mão vazia**.
 4. Formação inicial padrão:
    - **Branco:** Soberano em **e1**, Infantaria em **d2** e **f2**.
    - **Negro:** Soberano em **e8**, Infantaria em **d7** e **f7**.
 5. Os dois começam com **0 de Moral**.
-6. Começa o **turno 1, do Branco**, com a Preparação normal: o Branco recebe +2 de Moral e compra a 5ª carta.
+6. Começa o **turno 1, do Branco**, com a Preparação normal: o Branco recebe +2 de Moral e compra a 1ª carta.
 
-Resultado: o Branco abre o turno 1 com 2 de Moral, 2 Ordens e 5 cartas. O Negro espera com 0 de Moral e 4 cartas e recebe +2 de Moral e a 5ª carta no turno 2.
+Resultado: o Branco abre o turno 1 com 2 de Moral e 1 carta. O Negro espera com 0 de Moral e a mão vazia e recebe +2 de Moral e a 1ª carta no turno 2. Daí em diante, cada Preparação compra 1 carta.
 
 **Quem comanda qual exército:**
 - Contra a IA, o lado do humano é sorteado pela seed (`NetSession.HostSide(seed)`, 50% para cada lado). A seed é aleatória a cada partida, a menos que um valor fixo seja definido no Inspector (`GameManager._seed`).
@@ -1359,7 +1359,7 @@ O documento de referência é [MULTIPLAYER.md](MULTIPLAYER.md). Resumo:
 | `Clone()` | Cópia independente, usada pela IA |
 | `Match.Cost(type)`, `Match.Distance(a, b)` | Utilidades |
 
-Constantes: `Size 8`, `MaxMorale 8`, `MoralePerTurn 2`, `OrdersPerTurn 2`, `StartingHand 4`, `ShotRange 3`, `SightRange 2`, `FireballRange 2`, `MaxConditions 3` e `FortificationTurns 4` (privada).
+Constantes: `Size 8`, `MaxMorale 8`, `MoralePerTurn 2`, `OrdersPerTurn 2`, `ShotRange 3`, `SightRange 2`, `FireballRange 2`, `MaxConditions 3` e `FortificationTurns 4` (privada).
 
 ### 25.3 Comandos (`Command`) e lockstep
 

@@ -101,8 +101,8 @@ namespace ArcaneGambit.Game
             stage.anchorMin = stage.anchorMax = stage.pivot = new Vector2(0.5f, 0.5f);
             stage.anchoredPosition = Vector2.zero;
 
-            var display = LoadFont("BricolageGrotesque-ExtraBold");
-            var mono = LoadFont("JetBrainsMono-Medium");
+            var display = DisplayFont;
+            var mono = MonoFont;
 
             var tile = Box(stage, "Icon", TileX, TileY, TileSize, TileSize);
             Ui.Stretch(Ui.Sliced(tile, "Face", Ui.Pill(Lime, Lime, TileRadius, 0f), 0, 0, 0, 0).rectTransform);
@@ -135,6 +135,13 @@ namespace ArcaneGambit.Game
             var label = Word(stage, Loc.Get("ui.brand.presents"), mono, LabelSize, 4f, Mist, center, LabelBaseline);
             Add(label.rectTransform, 2.3f, 0.5f, new Vector2(0f, -8f));
         }
+
+        static TMP_FontAsset s_display, s_mono;
+
+        public static TMP_FontAsset DisplayFont => s_display != null ? s_display
+            : s_display = LoadFont("BricolageGrotesque-ExtraBold");
+
+        public static TMP_FontAsset MonoFont => s_mono != null ? s_mono : s_mono = LoadFont("JetBrainsMono-Medium");
 
         static TMP_FontAsset LoadFont(string file)
         {

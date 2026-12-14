@@ -37,7 +37,7 @@ namespace ArcaneGambit.Game
         bool ModalUp => _paused || _netLost || _awaitingStart || _match.Phase == Phase.GameOver
             || _weatherNotices.Count > 0
             || (_match.Phase == Phase.Reaction && _match.Pending.Defender.Side == _human)
-            || (_match.Phase == Phase.Foresight && _match.Current == _human);
+            || (_match.Phase == Phase.Foresight && _match.Current == _human) || _powerConfirm || _powerSheet != null;
 
         static void ApplyMobileProfile()
         {
@@ -401,8 +401,10 @@ namespace ArcaneGambit.Game
             var root = human ? Ui.Rect(_column, $"Army {side}", 0f, 138f, MColumn, 103f)
                 : Ui.Rect(_column, $"Army {side}", 0f, 3f, MColumn - 52f, 42f);
             var ui = new ArmyPanel { Root = root, Group = root.gameObject.AddComponent<CanvasGroup>() };
-            float emblem = human ? 26f : 30f, textX = emblem + 8f, top = human ? 7f : 6f;
-            float moraleX = root.sizeDelta.x - moraleWidth, textWidth = moraleX - textX - 6f;
+            float emblem = human ? 26f : 30f, textX = emblem + 8f, top = human ? 7f : 6f, powerSeal = human ? 30f : 28f;
+            float moraleX = root.sizeDelta.x - moraleWidth, sealX = moraleX - powerSeal - 10f, textWidth = sealX - textX - 6f;
+            ui.Seal = BuildSeal(root, side, sealX, top - 2f, powerSeal, sealX - 16f, top + powerSeal - 1f, powerSeal + 32f, 10f,
+                TextAlignmentOptions.Top);
             if (human) Ui.Line(root, 0f, 0f, MColumn, 1f, 0.35f);
             Ui.Image(root, "Emblem", Ui.UnitArt(UnitType.Sovereign, side), 0f, top, emblem, emblem);
             var name = Localized(Ui.Text(root, "", Ui.TitleFont, human ? 15.5f : 16f, Ui.InkText, textX, top - 3f, textWidth,
@@ -1013,11 +1015,10 @@ namespace ArcaneGambit.Game
 
             float width = column.sizeDelta.x;
             column.anchoredPosition = new Vector2(column.anchoredPosition.x, -40f);
-            ViewerLabel(column, Loc.Format("ui.foresight.eyebrow", Loc.CardName(source),
-                Loc.KindName(CardCatalog.Get(source).Kind)), 0f).textWrappingMode = TextWrappingModes.NoWrap;
+            ViewerLabel(column, ForesightEyebrow(), 0f).textWrappingMode = TextWrappingModes.NoWrap;
             Ui.Text(column, Loc.Get("ui.foresight.title"), Ui.TitleFont, 28f, Ui.Parchment, 0f, 22f, width, 36f);
             string lead = ForesightLead(source, n);
-            if (n > 1 && FromDeck(source))
+            if (n > 1 && (FromDeck(source) || _match.ForesightBySovereign))
                 lead += " " + (n == 2 ? Loc.Get("ui.foresight.restOne") : Loc.Format("ui.foresight.rest", n - 1));
             float y = ViewerNote(column, lead, 66f) + 12f;
             ViewerLabel(column, Loc.Format("ui.m.zoom.count", _foresightPick + 1, n), y);

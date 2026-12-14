@@ -100,7 +100,7 @@ namespace ArcaneGambit.Game
         [SerializeField, Min(0f), Tooltip("How long the AI's next action is shown on the board before it happens")]
         float _aiIntentTime = 1.2f;
 
-        enum Mode { Idle, Unit, Recruit, Card, Inspect }
+        enum Mode { Idle, Unit, Recruit, Card, Inspect, Power }
 
         sealed class Piece
         {
@@ -128,6 +128,7 @@ namespace ArcaneGambit.Game
             public RectTransform Field;
             public string FieldShown;
             public float Token;
+            public PowerSeal Seal;
         }
 
         // A round icon of the turn strip, lit while what it stands for can still be used this turn.
@@ -341,7 +342,16 @@ namespace ArcaneGambit.Game
             }
             else if (_awaitingStart)
             {
-                if (enter) OnStartMatch();
+                if (_sovereignStage != SovereignStage.None) OnSovereignKeys(step, enter);
+                else if (enter) OnStartMatch();
+            }
+            else if (_powerConfirm)
+            {
+                if (enter) OnPowerConfirmed();
+            }
+            else if (_powerSheet != null)
+            {
+                if (enter || space) ClosePowerModals();
             }
             else if (_confirmExtra)
             {
@@ -412,6 +422,8 @@ namespace ArcaneGambit.Game
             if (_confirmAbandon) _confirmAbandon = false;
             else if (_paused) SetPaused(false);
             else if (_confirmExtra) _confirmExtra = false;
+            else if (_powerConfirm) _powerConfirm = false;
+            else if (_powerSheet != null) _powerSheet = null;
             else if (_peek) _peek = false;
             else if (_conditionView != null) _conditionView = null;
             else if (_discardOpen) _discardOpen = false;
@@ -472,14 +484,9 @@ namespace ArcaneGambit.Game
             _careerShown = false;
             int seed = _net != null ? _net.Seed : _seed != 0 ? _seed : System.Environment.TickCount;
             _human = _net != null ? _net.LocalSide : NetSession.HostSide(seed);
-            // Online peers only share the seed, so both play the presets until decks travel with the invite.
-            if (_net != null) _match = Match.CreateDefault(seed);
-            else
-            {
-                var own = DeckStore.CombatCards();
-                var ai = DeckStore.CombatId == DeckStore.BastionId ? CardCatalog.Vanguard() : CardCatalog.Bastion();
-                _match = _human == Side.White ? new Match(seed, own, ai) : new Match(seed, ai, own);
-            }
+            _matchSeed = seed;
+            _match = CreateMatch(SovereignId.None, SovereignId.None);
+            ResetSovereigns();
             _ai = _net != null ? null : new Ai(Opponent, seed);
             _awaitingStart = true;
             LayoutForPlayer();
@@ -494,6 +501,10 @@ namespace ArcaneGambit.Game
 
             switch (_mode)
             {
+                case Mode.Power:
+                    OnPowerSquare(c);
+                    return;
+
                 case Mode.Recruit:
                     Submit(Command.Recruit(_recruitType, c));
                     ClearMode();
@@ -560,6 +571,11 @@ namespace ArcaneGambit.Game
 
         void OnActionPrimary()
         {
+            if (_mode == Mode.Power)
+            {
+                ConfirmPowerTarget();
+                return;
+            }
             if (_mode != Mode.Card || !Match.PicksComplete(_card, _picks.Count)) return;
             var card = _card;
             var picks = new List<Coord>(_picks);
@@ -574,6 +590,11 @@ namespace ArcaneGambit.Game
             {
                 _reviewing = false;
                 Refresh();
+                return;
+            }
+            if (_mode == Mode.Power)
+            {
+                ConfirmPowerTarget();
                 return;
             }
             if (!HumanTurn || !_match.CanEndTurn) return;
@@ -713,6 +734,7 @@ namespace ArcaneGambit.Game
                 ClearMode();
                 Refresh();
             }
+            PollOpponentSovereign();
             if (_awaitingStart || _paused || _turnBanner != null || _weatherNotices.Count > 0 || FxLocked) return;
             if (!_net.TryReceive(out var message)) return;
             if (message.Rejected)
@@ -768,6 +790,7 @@ namespace ArcaneGambit.Game
             _selected = null;
             _cardIndex = -1;
             _picks.Clear();
+            _powerTarget = null;
         }
 
         void Sync()
@@ -835,6 +858,9 @@ namespace ArcaneGambit.Game
                     case LogKind.WeatherCleared:
                         if (_weather != null) _weather.Hide(e.Card);
                         break;
+                    case LogKind.SovereignPower when e.Side == Opponent:
+                        ShowFoePower(e);
+                        break;
                     case LogKind.Blocked:
                     case LogKind.Retreated:
                     case LogKind.UnitCaptured when e.Unit != UnitType.Sovereign:
@@ -860,6 +886,8 @@ namespace ArcaneGambit.Game
                 if (!_pieces.TryGetValue(unit.Id, out var piece)) piece = CreatePiece(unit);
                 if (piece.Anim == null) piece.Rt.anchoredPosition = SquareCenter(unit.Pos);
                 piece.Shield.enabled = unit.Protection > 0 || unit.RangedProtection > 0;
+                // Protection and the ranged screen need marks of their own, or the Royal Guard reads as a Mantlet.
+                piece.Shield.sprite = Ui.Art(unit.Protection > 0 ? "Badge_Protection" : "Badge_Shield");
                 piece.Hammer.enabled = unit.HasHammer;
                 bool resting = unit.RecruitedTurn == _match.Turn;
                 piece.Body.color = resting ? new Color(1f, 1f, 1f, 0.7f) : Color.white;
@@ -959,6 +987,7 @@ namespace ArcaneGambit.Game
             }
             bool review = _match.Phase == Phase.GameOver && _reviewing;
             SetPill(_endTurn, Loc.Get(review ? "ui.gameOver.show" : "ui.endTurn"), (HumanTurn && _match.CanEndTurn) || review);
+            RefreshEndTurnForPower();
         }
 
         // Only the side whose turn it is shows its number; the other one waits on a faded shield.
@@ -967,9 +996,9 @@ namespace ArcaneGambit.Game
             bool live = !_awaitingStart && _match.Phase != Phase.GameOver;
             bool active = live && _match.Current == side;
             var p = _match.Get(side);
-            SetMedal(strip.Move, active && (!p.MoveMade || p.ExtraMoves > 0));
+            SetMedal(strip.Move, active && (!p.MoveMade || p.ExtraMoves > 0 || p.SovereignMoves > 0));
             SetMedal(strip.Card, active && CardAvailable(side));
-            strip.Extra.SetActive(active && p.ExtraMoves > 0);
+            strip.Extra.SetActive(active && (p.ExtraMoves > 0 || p.SovereignMoves > 0));
             strip.Shield.sprite = Ui.Art(active ? "Shield_On" : "Shield_Off");
             strip.Number.text = active ? Ui.Roman(Mathf.Max(1, _match.Turn)) : "";
         }
@@ -1001,6 +1030,7 @@ namespace ArcaneGambit.Game
             var player = _match.Get(side);
             bool active = side == _match.Current;
             bool human = side == _human;
+            RefreshSeal(ui, side);
 
             // The phone's opponent bar has no room for a status line: it shows the hand and deck instead, and its
             // player line is too narrow for a war name, so only the desktop panels name the commanders.
@@ -1161,6 +1191,10 @@ namespace ArcaneGambit.Game
                 case Mode.Recruit:
                     foreach (var c in _match.RecruitSquares()) Mark(_hint, c, "Marker_Recruit");
                     break;
+                case Mode.Power:
+                    foreach (var c in PowerSquares()) Mark(_hint, c, "Marker_Recruit");
+                    if (_powerTarget is Coord target) Mark(_under, target, "Marker_Selected");
+                    break;
                 case Mode.Card when _match.CanPlay(_card):
                     foreach (var c in _picks) Mark(_under, c, "Marker_Selected");
                     foreach (var c in _match.CardTargets(_card, _picks))
@@ -1242,6 +1276,9 @@ namespace ArcaneGambit.Game
                             DrawTrail(_previewLayer, c.Picks[i - 1], c.Picks[i], Match.DeclaresCapture(c.Card), 1f);
                         else Stamp(c.Picks[i], "Marker_Selected");
                     }
+                    break;
+                case Ai.ChoiceKind.Sovereign when c.Picks.Length > 0:
+                    Stamp(c.Picks[0], "Marker_Selected");
                     break;
             }
         }
@@ -1534,6 +1571,11 @@ namespace ArcaneGambit.Game
                     if (declares) primaryLabel = Loc.Get("ui.action.declare");
                     break;
                 }
+                case Mode.Power:
+                    PowerAction(cells, out step, out hint);
+                    showPrimary = _powerTarget != null && HumanTurn;
+                    primaryLabel = PowerTargetLabel(phone: false);
+                    break;
                 default:
                     step = Loc.Get("ui.action.idleTitle");
                     hint = TurnHint(p);
@@ -1555,11 +1597,13 @@ namespace ArcaneGambit.Game
                 return;
             }
             // The chosen card leaves the hand for the zoom beside the board, and the pill plays it; otherwise the
-            // pill ends the turn.
-            _actionPrimary.gameObject.SetActive(card);
-            _actionCancel.gameObject.SetActive(card);
-            _endTurn.gameObject.SetActive(!card);
-            LayoutActions(card);
+            // pill ends the turn. A power's target is confirmed by the same pill.
+            bool choosing = card || _mode == Mode.Power;
+            _actionPrimary.gameObject.SetActive(choosing);
+            _actionCancel.gameObject.SetActive(choosing);
+            _endTurn.gameObject.SetActive(!choosing);
+            RefreshPowerButton();
+            LayoutActions(choosing);
             _playZoom.gameObject.SetActive(shown);
             _leftGroup.alpha = shown ? ZoomFade : 1f;
         }
@@ -1583,12 +1627,14 @@ namespace ArcaneGambit.Game
 
         static (string label, string value, string sub, bool marked) MoveCell(Player p) =>
             (Loc.Get("ui.cell.move"), Loc.Get(p.MoveMade ? "ui.cell.moveDone" : "ui.cell.moveDue"),
-                p.ExtraMoves > 0 ? Loc.Format("ui.cell.extra", p.ExtraMoves) : Loc.Get("ui.cell.moveSub"), false);
+                p.SovereignMoves > 0 ? Loc.Get("ui.sovereign.crowned")
+                : p.ExtraMoves > 0 ? Loc.Format("ui.cell.extra", p.ExtraMoves) : Loc.Get("ui.cell.moveSub"), false);
 
         string TurnHint(Player p)
         {
             if (!HumanOwnsTurn) return Loc.Get("ui.action.idleHint");
             if (!p.MoveMade) return Loc.Get(_match.MustMove ? "ui.action.idleHint" : "ui.action.hintNoMove");
+            if (p.SovereignMoves > 0) return Loc.Get("ui.sovereign.extraHint");
             if (p.ExtraMoves > 0 && ExtraMoveUsable()) return Loc.Get("ui.action.hintExtra." + p.ExtraMoveCard);
             return Loc.Get(PlayableCards() > 0 ? "ui.action.hintAfterMove" : "ui.action.hintDone");
         }
@@ -1634,6 +1680,8 @@ namespace ArcaneGambit.Game
                         : Loc.Format("ui.ai.card", army, Loc.CardName(c.Card));
                 case Ai.ChoiceKind.React:
                     return c.Reaction is CardId r ? Loc.Format("ui.ai.react", army, Loc.CardName(r)) : Loc.Format("ui.ai.pass", army);
+                case Ai.ChoiceKind.Sovereign:
+                    return Loc.Format("ui.ai.sovereign", army, Loc.PowerName(_match.Get(Opponent).Sovereign));
                 default:
                     return Loc.Format("ui.ai.endTurn", army);
             }
@@ -1651,6 +1699,7 @@ namespace ArcaneGambit.Game
                 Ai.ChoiceKind.React when c.Reaction is CardId r =>
                     (Loc.Get("ui.ai.cell.react"), Loc.Format("ui.cell.moraleCost", _match.ReactionCost(r))),
                 Ai.ChoiceKind.React => (Loc.Get("ui.ai.cell.pass"), ""),
+                Ai.ChoiceKind.Sovereign => (Loc.Get("ui.ai.cell.sovereign"), Loc.PowerName(_match.Get(Opponent).Sovereign)),
                 _ => (Loc.Get("ui.ai.cell.endTurn"), ""),
             };
         }
@@ -1811,7 +1860,11 @@ namespace ArcaneGambit.Game
                 PlayGameOverFx();
                 GameAudio.PlayMusic(_match.Winner == _human ? Playlist.Victory : Playlist.Defeat);
             }
-            else if (_awaitingStart) BuildIntro();
+            else if (_awaitingStart)
+            {
+                if (_sovereignStage != SovereignStage.None) BuildSovereignChoice();
+                else BuildIntro();
+            }
             else if (_weatherNotices.Count > 0) BuildCondition(_match.Log[_weatherNotices[0]].Card, notice: true);
             else if (_match.Phase == Phase.Reaction && _match.Pending.Defender.Side == _human)
             {
@@ -1823,6 +1876,8 @@ namespace ArcaneGambit.Game
                 BuildForesight();
                 PlayForesightFx();
             }
+            else if (_powerConfirm && HumanTurn) BuildPowerConfirm();
+            else if (_powerSheet is Side sheet && !_awaitingStart) BuildPowerSheet(sheet);
             else if (_confirmExtra && HumanTurn) BuildExtraConfirm();
             else if (_conditionView is CardId viewed && _match.HasCondition(viewed)) BuildCondition(viewed, notice: false);
             else if (_discardOpen) discard = true;
@@ -2385,7 +2440,7 @@ namespace ArcaneGambit.Game
             float boxHeight = Ui.CardHeight * scale + 62f;
 
             var panel = OverlayPanel(w, h);
-            Eyebrow(panel, Loc.Format("ui.foresight.eyebrow", Loc.CardName(source), Loc.KindName(CardCatalog.Get(source).Kind)), 40f);
+            Eyebrow(panel, ForesightEyebrow(), 40f);
             Title(panel, Loc.Get("ui.foresight.title"), 72f, 52f);
             Ui.Text(panel, ForesightLead(source, n), Ui.ItalicFont, 23f, Ui.Ink, 0f, 158f, w, 32f, TextAlignmentOptions.Top);
 
@@ -2438,7 +2493,7 @@ namespace ArcaneGambit.Game
                 });
             }
 
-            if (n > 1 && FromDeck(source))
+            if (n > 1 && (FromDeck(source) || _match.ForesightBySovereign))
                 Ui.Text(panel, n == 2 ? Loc.Get("ui.foresight.restOne") : Loc.Format("ui.foresight.rest", n - 1),
                     Ui.BodyFont, 19f, Ui.Ink, 0f, 664f, w, 26f, TextAlignmentOptions.Top);
             Row(panel, 707f, 0f, FitButton(panel, ForesightAction(source, options[_foresightPick]), true,
@@ -2446,6 +2501,11 @@ namespace ArcaneGambit.Game
         }
 
         static bool FromDeck(CardId source) => source is CardId.SeersOmen or CardId.ScoutsAhead;
+
+        string ForesightEyebrow() => _match.ForesightBySovereign
+            ? Loc.Format("ui.foresight.eyebrow", Loc.PowerName(_match.CurrentPlayer.Sovereign), Loc.Get("ui.sovereign.kind"))
+            : Loc.Format("ui.foresight.eyebrow", Loc.CardName(_match.ForesightCard),
+                Loc.KindName(CardCatalog.Get(_match.ForesightCard).Kind));
 
         static string ForesightLead(CardId source, int count) => source switch
         {
@@ -3614,11 +3674,14 @@ namespace ArcaneGambit.Game
             int count = human ? 5 : 6;
             float gap = Mathf.Max(4f, (height - padTop * 2f - rows) / (count - 1)), y = padTop;
 
-            float textX = pad + emblem + 12f, textWidth = right - textX;
+            float powerSeal = compact ? 32f : 42f, stateWidth = compact ? 84f : 100f;
+            float textX = pad + emblem + 12f, textWidth = right - textX - powerSeal - 8f;
             Ui.Image(panel, "Emblem", Ui.UnitArt(UnitType.Sovereign, side), pad, y, emblem, emblem);
             Localized(Ui.Text(panel, "", Ui.TitleFont, compact ? 21f : 26f, Ui.InkText, textX, y, textWidth, 30f),
                 () => Loc.Army(side)).textWrappingMode = TextWrappingModes.NoWrap;
-            ui.Subtitle = RowLabel(panel, "", textX, y + (compact ? 22f : 30f), textWidth, 18f);
+            ui.Seal = BuildSeal(panel, side, right - powerSeal, y - 2f, powerSeal, right - powerSeal - 8f - stateWidth,
+                y + (compact ? 22f : 30f), stateWidth, compact ? 12f : 14f, TextAlignmentOptions.TopRight);
+            ui.Subtitle = RowLabel(panel, "", textX, y + (compact ? 22f : 30f), textWidth - stateWidth - 4f, 18f);
             ui.Subtitle.enableAutoSizing = true;
             ui.Subtitle.fontSizeMin = 11f;
             ui.Subtitle.fontSizeMax = ui.Subtitle.fontSize;
@@ -3914,7 +3977,10 @@ namespace ArcaneGambit.Game
             _actionCancel = PillButton(column, Loc.Get("ui.action.cancel"), false, 0f, primaryY - 10f - secondary, w, secondary,
                 () => { ClearMode(); Refresh(); }, compact ? 17f : 20f);
             Localized(_actionCancel.GetComponentInChildren<TextMeshProUGUI>(), () => Loc.Get("ui.action.cancel"));
-            foreach (var pill in new[] { _endTurn, _actionPrimary, _actionCancel })
+            _powerButton = PillButton(column, "", false, 0f, primaryY - 10f - secondary, w, secondary, OnPowerClicked,
+                compact ? 16f : 19f);
+            _powerButton.gameObject.SetActive(false);
+            foreach (var pill in new[] { _endTurn, _actionPrimary, _actionCancel, _powerButton })
                 Ui.Anchor((RectTransform)pill.transform, Vector2.zero, Vector2.zero, size);
             _actionHint = AutoSize(Ui.Text(column, "", Ui.ItalicFont, compact ? 16f : 19f, Ui.InkText, 0f, 0f, w,
                 compact ? 42f : 50f, TextAlignmentOptions.Bottom), 13f);
@@ -3973,7 +4039,7 @@ namespace ArcaneGambit.Game
         {
             bool compact = Compact;
             float primary = compact ? 52f : 66f, secondary = compact ? 40f : 48f, promptHeight = compact ? 42f : 50f;
-            float above = ColumnBottom - primary - (card ? 10f + secondary : 0f);
+            float above = ColumnBottom - primary - (card || PowerShown ? 10f + secondary : 0f);
             float promptY = above - 6f - promptHeight, deckY = promptY - Gap - DeckPanelHeight;
             FromBottom(_actionHint.rectTransform, promptY, promptHeight);
             FromBottom(_deckPanel, deckY, DeckPanelHeight);

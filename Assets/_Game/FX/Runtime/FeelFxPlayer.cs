@@ -120,6 +120,11 @@ namespace ArcaneGambit.FX
                     case MMF_FreezeFrame _:
                         _freezes.Add((feedback, feedback.Active));
                         break;
+                    // Feel multiplies an absolute scale's remap by intensity: a 1 → 1.02 pulse played at 0.6 would
+                    // leave its target at 0.6 (the board after a missed lightning bolt or any repeated cue).
+                    case MMF_Scale scale when scale.Mode == MMF_Scale.Modes.Absolute:
+                        scale.Timing.ConstantIntensity = true;
+                        break;
                     case MMF_PositionShake _:
                     case MMF_RotationShake _:
                     case MMF_ScaleShake _:

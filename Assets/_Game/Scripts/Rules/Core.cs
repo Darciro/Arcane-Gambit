@@ -89,6 +89,11 @@ namespace ArcaneGambit.Rules
         public int CaptorId { get; set; }
         /// <summary>The widest material gap behind the enemy this player ended one of their own turns with.</summary>
         public int WorstDeficit { get; set; }
+        public SovereignId Sovereign { get; set; }
+        /// <summary>The once-per-match power is spent.</summary>
+        public bool SovereignUsed { get; set; }
+        /// <summary>The Conqueror's extra move, this turn only (0 or 1); separate from a card's extra move.</summary>
+        public int SovereignMoves { get; set; }
 
         public Dictionary<UnitType, int> Reserve { get; } = new Dictionary<UnitType, int>();
         /// <summary>Top of the deck = last element.</summary>
@@ -149,6 +154,7 @@ namespace ArcaneGambit.Rules
         Preparation, Recruited, Moved, CaptureDeclared, Reacted, Retreated, Intercepted,
         ProtectionBroken, Blocked, UnitCaptured, Victory, CardPlayed, Fortified, ExtraStep, ForesightDrawn,
         Swapped, WeatherCleared, CardDrawn, LightningMarked, LightningStruck, Demolished, Dominion,
+        SovereignPower,
     }
 
     /// <summary>Field meaning per kind is documented at each call site in <see cref="Match"/>.</summary>
@@ -164,12 +170,14 @@ namespace ArcaneGambit.Rules
         public readonly CardId Card;
         public readonly int Amount;
         public readonly bool Flag;
+        public readonly SovereignId Power;
 
         public LogEntry(int turn, LogKind kind, Side side, UnitType unit = default, Coord from = default,
-            Coord to = default, UnitType otherUnit = default, CardId card = default, int amount = 0, bool flag = false)
+            Coord to = default, UnitType otherUnit = default, CardId card = default, int amount = 0, bool flag = false,
+            SovereignId power = default)
         {
             Turn = turn; Kind = kind; Side = side; Unit = unit; From = from; To = to;
-            OtherUnit = otherUnit; Card = card; Amount = amount; Flag = flag;
+            OtherUnit = otherUnit; Card = card; Amount = amount; Flag = flag; Power = power;
         }
     }
 }

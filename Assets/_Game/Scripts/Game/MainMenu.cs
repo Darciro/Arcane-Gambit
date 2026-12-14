@@ -16,15 +16,31 @@ namespace ArcaneGambit.Game
 
         const float DividerHeight = 16f, HoverTime = 0.15f, ShadowAlpha = 0.8f;
 
+        static readonly Color PlayHover = Ui.Hex(0x6F2418);
+        static readonly Color AboutHover = Ui.Hex(0xE3D3B1);
+
         // The layout of the current screen profile, set by ApplyProfile before the menu is built.
         static UiSize s_size;
         static float StageWidth, StageHeight;
         static Vector2 Stage;
         static float BrandX, BrandY, BrandWidth, LogoSize, BrandGap, BrandFont, TaglineFont, OrnamentWidth;
         static float PanelX, PanelY, PanelWidth, PanelTop, PanelPadding, HeaderFont, HeaderMargin;
-        static float ButtonHeight, ButtonGap, ButtonFont, SoonFont, VersionX, VersionBottom, VersionFont;
+        static float ButtonHeight, ButtonGap, ButtonFont, VersionX, VersionBottom, VersionFont;
+        static float ModeHeight, ModeGap, ModeIcon, ModePad, ModeTitle, ModeAbout, BackHeight, BackFont;
         static float HeaderHeight, s_side;
         static float CardX, CardY, CardScale;
+
+        static bool s_openPlay;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() => s_openPlay = false;
+
+        /// <summary>Loads the menu with the game modes already open, for screens reached from them.</summary>
+        public static void ReturnToPlay()
+        {
+            s_openPlay = true;
+            SceneTransition.Load(SceneName);
+        }
 
         static void ApplyProfile()
         {
@@ -53,7 +69,7 @@ namespace ArcaneGambit.Game
             OrnamentWidth = small ? 260f : 320f;
 
             PanelX = small ? 840f : large ? 1236f : 1140f;
-            PanelY = small ? 136f : large ? 256f : 220f;
+            PanelY = small ? 120f : large ? 213f : 177f;
             PanelWidth = small ? 470f : large ? 580f : 560f;
             PanelTop = small ? 32f : 44f;
             PanelPadding = small ? 36f : 48f;
@@ -62,13 +78,20 @@ namespace ArcaneGambit.Game
             ButtonHeight = small ? 56f : 70f;
             ButtonGap = small ? 12f : 16f;
             ButtonFont = small ? 25f : 30f;
-            SoonFont = small ? 15f : 17f;
+            ModeHeight = small ? 68f : 84f;
+            ModeGap = small ? 10f : 12f;
+            ModeIcon = small ? 40f : 48f;
+            ModePad = small ? 13f : 16f;
+            ModeTitle = small ? 23f : 28f;
+            ModeAbout = small ? 15f : 18f;
+            BackHeight = small ? 46f : 56f;
+            BackFont = small ? 20f : 24f;
             VersionX = small ? 36f : large ? 56f : 48f;
             VersionBottom = small ? 24f : large ? 40f : 32f;
             VersionFont = small ? 15f : 17f;
         }
 
-        // The "mobile-horizontal" board: 844 x 390, the brand on the left half and the menu on the right.
+        // The landscape phone board: 844 x 390, the brand on the left half and the menu on the right.
         static void ApplyMobileProfile()
         {
             s_side = UiProfile.SideInset;
@@ -85,25 +108,24 @@ namespace ArcaneGambit.Game
             OrnamentWidth = 180f;
 
             PanelX = 472f;
-            PanelY = 40f;
+            PanelY = 24f;
             PanelWidth = 325f;
-            PanelTop = 18f;
+            PanelTop = 14f;
             PanelPadding = 20f;
             HeaderFont = 12.5f;
             HeaderHeight = 16f;
             HeaderMargin = 2f;
-            ButtonHeight = 50f;
+            ButtonHeight = 42f;
             ButtonGap = 8f;
-            // A fifth button only fits the 390 height with touch-minimum buttons.
-            if (ButtonCount >= 5)
-            {
-                ButtonHeight = 44f;
-                ButtonGap = 6f;
-                PanelY = 24f;
-                PanelTop = 14f;
-            }
             ButtonFont = 21f;
-            SoonFont = 13.5f;
+            ModeHeight = 50f;
+            ModeGap = 6f;
+            ModeIcon = 32f;
+            ModePad = 9f;
+            ModeTitle = 19f;
+            ModeAbout = 13f;
+            BackHeight = 40f;
+            BackFont = 18f;
             VersionX = s_side;
             VersionBottom = 20f;
             VersionFont = 12.5f;
@@ -114,17 +136,22 @@ namespace ArcaneGambit.Game
         sealed class MenuButton
         {
             public RectTransform Root;
-            public Image Hover, Shadow;
-            public TextMeshProUGUI Label;
-            public Image[] Diamonds;
-            public Graphic[] Accents;
             public UnityAction OnClick;
             public float Y, Lift;
+            public readonly List<(Graphic graphic, Color from, Color to)> Tints = new List<(Graphic, Color, Color)>();
+
+            public void Tint(Graphic graphic, Color from, Color to) => Tints.Add((graphic, from, to));
+
+            public void Tint(Transform parent, Color from, Color to)
+            {
+                foreach (var g in parent.GetComponentsInChildren<Graphic>()) Tint(g, from, to);
+            }
         }
 
         readonly List<MenuButton> _buttons = new List<MenuButton>();
         int _focus = -1;
-        RectTransform _root, _credits, _careerCard;
+        bool _playOpen, _keyboardClick;
+        RectTransform _root, _stage, _menuLayer, _careerCard;
         OptionsModal _options;
         CareerModal _career;
 
@@ -132,6 +159,8 @@ namespace ArcaneGambit.Game
         {
             Time.timeScale = 1f;
             Ui.SetCursor(CursorKind.Default);
+            _playOpen = s_openPlay;
+            s_openPlay = false;
             // Every scene change goes through the sheet, so a menu reached without it is the game opening.
             bool opening = !SceneTransition.Busy;
             if (opening) GameAudio.PlayMusic(Playlist.Menu, IntroMusicFade);
@@ -191,6 +220,11 @@ namespace ArcaneGambit.Game
                 if (enter || keys.escapeKey.wasPressedThisFrame) CloseCredits();
                 return;
             }
+            if (_playOpen && keys.escapeKey.wasPressedThisFrame)
+            {
+                SetPlayOpen(false);
+                return;
+            }
 
             int step = keys.downArrowKey.wasPressedThisFrame ? 1 : keys.upArrowKey.wasPressedThisFrame ? -1 : 0;
             int count = _buttons.Count;
@@ -199,7 +233,12 @@ namespace ArcaneGambit.Game
                 int from = _focus >= 0 ? _focus : step > 0 ? -1 : count;
                 _focus = (from + step + count) % count;
             }
-            else if (enter && _focus >= 0) _buttons[_focus].OnClick();
+            else if (enter && _focus >= 0)
+            {
+                _keyboardClick = true;
+                _buttons[_focus].OnClick();
+                _keyboardClick = false;
+            }
         }
 
         void BuildUi()
@@ -220,9 +259,9 @@ namespace ArcaneGambit.Game
             var backdrop = Ui.Stretch(Ui.Image(_root, "Backdrop", Ui.Art("Menu_Backdrop"), 0, 0, 0, 0).rectTransform);
             AddIntro(backdrop, 0f, 0.8f, EaseOut);
 
-            var stage = CenteredStage(_root);
+            var stage = _stage = CenteredStage(_root);
             BuildBrand(stage);
-            BuildMenu(stage);
+            BuildMenu(stage, intro: true);
             BuildCareerCard(stage);
 
             var version = Ui.Label(_root, Loc.Format(Debug.isDebugBuild ? "ui.menu.versionDev" : "ui.menu.version",
@@ -279,128 +318,263 @@ namespace ArcaneGambit.Game
             Ui.Diamond(parent, center, y, 10f, Ui.Rubric);
         }
 
-        void BuildMenu(RectTransform stage)
+        // Play opens the game modes in the same panel; Back (or Esc) brings the menu back.
+        void BuildMenu(RectTransform stage, bool intro)
         {
             // A phone leaves the app through the system, so its menu has no Exit and ends on the last button.
-            bool exit = !UiProfile.Mobile;
-            bool playground = HasPlayground;
-            int buttons = ButtonCount;
-            float headerHeight = HeaderHeight, headerMargin = HeaderMargin;
-            float height = PanelTop + headerHeight + headerMargin + ButtonGap + buttons * (ButtonHeight + ButtonGap)
-                + (exit ? DividerHeight + ButtonGap + ButtonHeight : -ButtonGap) + PanelPadding;
-            // Buttons past the design's four grow the panel both ways, so it stays centred on the brand.
-            float panelY = UiProfile.Mobile ? PanelY : PanelY - (buttons - 4) * (ButtonHeight + ButtonGap) * 0.5f;
+            bool phone = UiProfile.Mobile;
+            int modes = HasPlayground ? 4 : 3;
+            float top = PanelTop + HeaderHeight + HeaderMargin + ButtonGap;
+            float height = _playOpen
+                ? top + modes * (ModeHeight + ModeGap) - ModeGap + ButtonGap + (phone ? 0f : DividerHeight + ButtonGap)
+                  + BackHeight + PanelPadding
+                : top + 4 * (ButtonHeight + ButtonGap) + (phone ? -ButtonGap : DividerHeight + ButtonGap + ButtonHeight)
+                  + PanelPadding;
             // The panel's shadow is a sibling, so both ride in one layer.
-            var layer = Ui.Rect(stage, "Menu", 0f, 0f, StageWidth, StageHeight);
-            AddIntroRise(layer, 1.2f, 0.6f);
-            var panel = Ui.Modal(layer, PanelX, panelY, PanelWidth, height);
+            var layer = _menuLayer = Ui.Rect(stage, "Menu", 0f, 0f, StageWidth, StageHeight);
+            if (intro) AddIntroRise(layer, 1.2f, 0.6f);
+            var panel = Ui.Modal(layer, PanelX, PanelY, PanelWidth, height);
 
-            var header = Ui.Label(panel, Loc.Get("ui.menu.header"), 0f, PanelTop, PanelWidth, headerHeight,
-                TextAlignmentOptions.Top);
-            header.fontSize = HeaderFont;
-            header.characterSpacing = 30f;
+            string header = Loc.Get("ui.menu.header");
+            if (_playOpen)
+                header += $"  ›  <color={Ui.ToHex(Ui.Rubric)}>{Loc.Get("ui.menu.play")}</color>";
+            var label = Ui.Label(panel, header, 0f, PanelTop, PanelWidth, HeaderHeight, TextAlignmentOptions.Top);
+            label.fontSize = HeaderFont;
+            label.characterSpacing = 30f;
 
-            float y = PanelTop + headerHeight + headerMargin + ButtonGap;
-            y = AddButton(panel, "ui.menu.singlePlayer", y, () => SceneTransition.Load(GameManager.SceneName));
-            y = AddButton(panel, "ui.menu.multiplayer", y, OpenHall);
-            y = AddButton(panel, "ui.menu.deck", y, () => SceneTransition.Load(DeckScene.SceneName));
-            y = AddButton(panel, "ui.menu.options", y, OpenOptions);
-            y = AddButton(panel, "ui.menu.credits", y, OpenCredits);
-            if (playground)
-                y = AddButton(panel, "ui.menu.playground", y, () => SceneTransition.Load(Playground.SceneName),
-                    dev: UiProfile.Mobile);
-            if (!exit) return;
+            float y = top;
+            if (!_playOpen)
+            {
+                y = AddButton(panel, "ui.menu.play", y, () => SetPlayOpen(true), primary: true);
+                y = AddButton(panel, "ui.menu.deck", y, () => SceneTransition.Load(DeckScene.SceneName));
+                y = AddButton(panel, "ui.menu.options", y, OpenOptions);
+                y = AddButton(panel, "ui.menu.credits", y, OpenCredits);
+                if (phone) return;
+                y = Divider(panel, y);
+                AddButton(panel, "ui.menu.exit", y, Quit);
+                return;
+            }
 
+            y = AddMode(panel, "singlePlayer", "Icon_ModeSingle", y, () => SceneTransition.Load(GameManager.SceneName));
+            y = AddMode(panel, "multiplayer", "Icon_ModeMulti", y, OpenHall);
+            if (HasPlayground)
+                y = AddMode(panel, "playground", "Icon_ModePlayground", y,
+                    () => SceneTransition.Load(Playground.SceneName), Loc.Get("ui.menu.devTag"));
+            y = AddMode(panel, "howToPlay", "Icon_ModeManual", y, () => SceneTransition.Load(HowToPlay.SceneName));
+            y += ButtonGap - ModeGap;
+            if (!phone) y = Divider(panel, y);
+            AddBack(panel, y);
+        }
+
+        float Divider(RectTransform panel, float y)
+        {
             float center = PanelWidth * 0.5f, line = y + DividerHeight * 0.5f;
             float rule = center - PanelPadding - 60f;
             Ui.Line(panel, PanelPadding + 40f, line - 0.6f, rule, 1.2f);
             Ui.Line(panel, center + 20f, line - 0.6f, rule, 1.2f);
             Ui.Diamond(panel, center, line, 8.5f, Ui.Rubric);
-            y += DividerHeight + ButtonGap;
-
-            AddButton(panel, "ui.menu.exit", y, Quit);
+            return y + DividerHeight + ButtonGap;
         }
 
-        static int ButtonCount => HasPlayground ? 6 : 5;
+        void SetPlayOpen(bool open)
+        {
+            _playOpen = open;
+            int index = _menuLayer.GetSiblingIndex();
+            Destroy(_menuLayer.gameObject);
+            _buttons.Clear();
+            _focus = -1;
+            BuildMenu(_stage, intro: false);
+            _menuLayer.SetSiblingIndex(index);
+            if (_keyboardClick) _focus = 0;
+        }
 
-        // Development builds and the Editor only: release builds leave the Playground scene out.
         static bool HasPlayground => Debug.isDebugBuild;
 
-        float AddButton(RectTransform panel, string key, float y, UnityAction onClick, bool dev = false)
+        MenuButton NewButton(RectTransform root, float y, float w, float h, UnityAction onClick, out Image face)
         {
-            float w = PanelWidth - PanelPadding * 2f, h = ButtonHeight;
-            string text = Loc.Get(key);
-            var root = Ui.Rect(panel, text, PanelPadding, y, w, h);
-
-            if (onClick == null)
-            {
-                var fill = Ui.Image(root, "Face", Ui.Solid, 0f, 0f, w, h);
-                fill.color = new Color(Ui.Parchment.r, Ui.Parchment.g, Ui.Parchment.b, 0.45f);
-                Ui.DashedBox(root, 0.75f, 0.75f, w - 1.5f, h - 1.5f, Ui.Ink, 1.5f, 4f, 3f);
-                Ui.Text(root, text, Ui.TitleFont, ButtonFont, Ui.InkFaded, 0f, 0f, w, h, TextAlignmentOptions.Center)
-                    .characterSpacing = 6f;
-                Ui.Text(root, Loc.Get("ui.menu.soon"), Ui.ItalicFont, SoonFont, Ui.InkSoft, 0f, 0f, w - 20f, h,
-                    TextAlignmentOptions.MidlineRight);
-                return y + h + ButtonGap;
-            }
-
-            int index = _buttons.Count;
             var b = new MenuButton { Root = root, Y = y, OnClick = onClick };
-            b.Shadow = Ui.Sliced(root, "Shadow", Ui.Art("Card_Shadow"), -14f, 4f, w + 28f, h + 22f);
-            b.Shadow.pixelsPerUnitMultiplier = 60f / 18f;
-            var face = Ui.Sliced(root, "Face", dev ? Ui.Boxed(Ui.Parchment, new Color(Ui.Rubric.r, Ui.Rubric.g, Ui.Rubric.b,
-                0.6f), 0, 3, 1) : Ui.MenuButton, 0f, 0f, w, h, raycast: true);
-            if (dev) Ui.DashedBox(root, 0.75f, 0.75f, w - 1.5f, h - 1.5f, Ui.Rubric, 1.5f, 4f, 3f);
-            b.Hover = Ui.Sliced(root, "Hover", Ui.MenuButtonHover, 0f, 0f, w, h);
-            b.Label = Ui.Text(root, text, Ui.TitleFont, ButtonFont, Ui.InkText, 0f, 0f, w, h, TextAlignmentOptions.Center);
-            b.Label.characterSpacing = 6f;
-            b.Label.textWrappingMode = TextWrappingModes.NoWrap;
-            float half = b.Label.GetPreferredValues(text).x * 0.5f + 20f;
-            float right = w * 0.5f + half;
-            if (dev)
-            {
-                // The tag sits at the right end; the label keeps the centre and the right diamond stays clear of it.
-                var tag = Ui.Text(root, Loc.Get("ui.menu.devTag"), Ui.TitleFont, 12f, Ui.Rubric, 0f, 0f, 60f, 21f,
-                    TextAlignmentOptions.Center);
-                tag.characterSpacing = 14f;
-                tag.textWrappingMode = TextWrappingModes.NoWrap;
-                float tagW = tag.GetPreferredValues(tag.text).x + 14f, tagX = w - 18f - tagW;
-                var box = Ui.Sliced(root, "Dev", Ui.Boxed(new Color(1f, 1f, 1f, 0f), Color.white, 1, 0, 0),
-                    tagX, (h - 21f) * 0.5f, tagW, 21f);
-                box.color = Ui.Rubric;
-                tag.transform.SetParent(box.transform, false);
-                tag.rectTransform.anchoredPosition = Vector2.zero;
-                tag.rectTransform.sizeDelta = new Vector2(tagW, 21f);
-                b.Accents = new Graphic[] { box, tag };
-                right = Mathf.Min(right, tagX - 10f);
-            }
-            b.Diamonds = new[]
-            {
-                Ui.Diamond(root, w * 0.5f - half, h * 0.5f, 8f, Ui.RubricLight),
-                Ui.Diamond(root, right, h * 0.5f, 8f, Ui.RubricLight),
-            };
+            var shadow = Ui.Sliced(root, "Shadow", Ui.Art("Card_Shadow"), -14f, 4f, w + 28f, h + 22f);
+            shadow.pixelsPerUnitMultiplier = 60f / 18f;
+            b.Tint(shadow, Color.clear, new Color(1f, 1f, 1f, ShadowAlpha));
+            face = Ui.Sliced(root, "Face", Ui.MenuButton, 0f, 0f, w, h, raycast: true);
+            return b;
+        }
 
+        void Register(MenuButton b, Image face)
+        {
+            int index = _buttons.Count;
             var button = face.gameObject.AddComponent<Button>();
             button.transition = Selectable.Transition.None;
-            button.onClick.AddListener(onClick);
+            button.onClick.AddListener(b.OnClick);
             Ui.OnHover(face.gameObject, () => _focus = index, () =>
             {
                 if (_focus == index) _focus = -1;
             });
             _buttons.Add(b);
             Pose(b);
+        }
+
+        float AddButton(RectTransform panel, string key, float y, UnityAction onClick, bool primary = false)
+        {
+            float w = PanelWidth - PanelPadding * 2f, h = ButtonHeight;
+            string text = Loc.Get(key);
+            var root = Ui.Rect(panel, text, PanelPadding, y, w, h);
+            var b = NewButton(root, y, w, h, onClick, out var face);
+
+            var label = Ui.Text(root, text, Ui.TitleFont, ButtonFont, Ui.InkText, 0f, 0f, w, h,
+                TextAlignmentOptions.Center);
+            label.characterSpacing = 6f;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            float half = label.GetPreferredValues(text).x * 0.5f + 20f;
+
+            if (primary)
+            {
+                face.sprite = Ui.Boxed(Ui.Rubric, Ui.RubricDark, 2, 3, 0);
+                var hover = Ui.Sliced(root, "Hover", Ui.Boxed(PlayHover, Ui.RubricDark, 2, 3, 0), 0f, 0f, w, h);
+                b.Tint(hover, Color.clear, Color.white);
+                Ui.Sliced(root, "Line", Ui.Boxed(Color.clear, new Color(Ui.Cream.r, Ui.Cream.g, Ui.Cream.b, 0.6f), 0, 5, 1),
+                    0f, 0f, w, h);
+                label.transform.SetAsLastSibling();
+                label.color = Ui.Cream;
+                Ui.Diamond(root, w * 0.5f - half, h * 0.5f, 8f, Ui.Cream);
+                Ui.Diamond(root, w * 0.5f + half, h * 0.5f, 8f, Ui.Cream);
+                float chevron = h * 0.3f;
+                Ui.Chevron(root, w - h * 0.32f - chevron * 0.25f, h * 0.5f, chevron * 0.5f, 1, Ui.Cream);
+            }
+            else
+            {
+                var hover = Ui.Sliced(root, "Hover", Ui.MenuButtonHover, 0f, 0f, w, h);
+                b.Tint(hover, Color.clear, Color.white);
+                label.transform.SetAsLastSibling();
+                b.Tint(label, Ui.InkText, Ui.Cream);
+                var clear = new Color(Ui.RubricLight.r, Ui.RubricLight.g, Ui.RubricLight.b, 0f);
+                b.Tint(Ui.Diamond(root, w * 0.5f - half, h * 0.5f, 8f, Ui.RubricLight), clear, Ui.RubricLight);
+                b.Tint(Ui.Diamond(root, w * 0.5f + half, h * 0.5f, 8f, Ui.RubricLight), clear, Ui.RubricLight);
+            }
+            Register(b, face);
             return y + h + ButtonGap;
+        }
+
+        // A game mode: round icon, name with an optional pill, a line about it and a chevron. Without an action it is
+        // drawn disabled, dashed and faded.
+        float AddMode(RectTransform panel, string id, string icon, float y, UnityAction onClick, string tag = null)
+        {
+            bool phone = UiProfile.Mobile, enabled = onClick != null;
+            float w = PanelWidth - PanelPadding * 2f, h = ModeHeight;
+            string title = Loc.Get("ui.menu." + id);
+            string aboutKey = (phone ? "ui.m.menu.about." : "ui.menu.about.") + id;
+            if (!Loc.HasKey(aboutKey)) aboutKey = "ui.menu.about." + id;
+            string about = Loc.Format(aboutKey, HowToPlay.SectionCount);
+            var root = Ui.Rect(panel, title, PanelPadding, y, w, h);
+
+            MenuButton b = null;
+            Image face = null;
+            if (enabled)
+            {
+                b = NewButton(root, y, w, h, onClick, out face);
+                b.Tint(Ui.Sliced(root, "Hover", Ui.MenuButtonHover, 0f, 0f, w, h), Color.clear, Color.white);
+            }
+            else
+            {
+                Ui.Image(root, "Face", Ui.Solid, 0f, 0f, w, h).color =
+                    new Color(Ui.Parchment.r, Ui.Parchment.g, Ui.Parchment.b, 0.45f);
+                Ui.DashedBox(root, 0.75f, 0.75f, w - 1.5f, h - 1.5f, Ui.Ink, 1.2f, 4f, 3f);
+            }
+            var content = Ui.Rect(root, "Content", 0f, 0f, w, h);
+            Color ink = enabled ? Ui.InkText : Ui.InkFaded;
+
+            float ring = ModeIcon, glyph = ring * 0.54f;
+            Ui.Sliced(content, "Ring", Ui.Pill(Color.clear, Color.white, Mathf.RoundToInt(ring * 0.5f), phone ? 1.2f : 1.5f),
+                ModePad, (h - ring) * 0.5f, ring, ring);
+            Ui.Image(content, "Icon", Ui.Art(icon), ModePad + (ring - glyph) * 0.5f, (h - glyph) * 0.5f, glyph, glyph);
+
+            float textX = ModePad + ring + (phone ? 10f : 16f), chevron = phone ? 14f : 20f;
+            float textW = w - textX - ModePad - chevron - 8f;
+            float titleH = ModeTitle * 1.05f, gap = phone ? 2f : 5f, aboutH = ModeAbout * 1.25f;
+            float textY = (h - titleH - gap - aboutH) * 0.5f;
+            var name = Ui.Text(content, title, Ui.TitleFont, ModeTitle, Color.white, textX, textY, textW, titleH,
+                TextAlignmentOptions.MidlineLeft);
+            name.characterSpacing = 4f;
+            name.textWrappingMode = TextWrappingModes.NoWrap;
+            if (tag != null)
+            {
+                float tagFont = ModeTitle * 0.57f, tagH = tagFont + (phone ? 4f : 6f);
+                float tagX = textX + name.GetPreferredValues(title).x + (phone ? 7f : 10f);
+                var pill = Ui.Sliced(content, "Tag", Ui.Pill(Color.clear, Color.white, Mathf.RoundToInt(tagH * 0.5f), 1f),
+                    tagX, textY + (titleH - tagH) * 0.5f, 0f, tagH);
+                var tagText = Ui.Text(pill.transform, tag, Ui.ItalicFont, tagFont, Color.white, 0f, 0f, 0f, tagH,
+                    TextAlignmentOptions.Center);
+                tagText.textWrappingMode = TextWrappingModes.NoWrap;
+                float tagW = tagText.GetPreferredValues(tag).x + (phone ? 14f : 18f);
+                pill.rectTransform.sizeDelta = new Vector2(tagW, tagH);
+                tagText.rectTransform.sizeDelta = new Vector2(tagW, tagH);
+            }
+            if (enabled)
+            {
+                var arrow = Ui.Rect(content, "Chevron", w - ModePad - chevron, (h - chevron) * 0.5f, chevron, chevron);
+                Ui.Chevron(arrow, chevron * 0.45f, chevron * 0.5f, chevron * 0.4f, 1, Color.white);
+            }
+            foreach (var g in content.GetComponentsInChildren<Graphic>()) g.color = ink;
+
+            // TMP's ellipsis hides the whole line when the font's line height is taller than the box, so the box is
+            // given room and stays centred on the same midline.
+            float aboutBox = ModeAbout * 2f;
+            var line = Ui.Text(root, about, Ui.ItalicFont, ModeAbout, enabled ? Ui.InkBody : Ui.InkFaded, textX,
+                textY + titleH + gap + (aboutH - aboutBox) * 0.5f, textW, aboutBox, TextAlignmentOptions.MidlineLeft);
+            line.textWrappingMode = TextWrappingModes.NoWrap;
+            line.overflowMode = TextOverflowModes.Ellipsis;
+            if (!enabled) return y + h + ModeGap;
+
+            b.Tint(content, Ui.InkText, Ui.Cream);
+            b.Tint(line, Ui.InkBody, AboutHover);
+            Register(b, face);
+            return y + h + ModeGap;
+        }
+
+        void AddBack(RectTransform panel, float y)
+        {
+            bool phone = UiProfile.Mobile;
+            float w = PanelWidth - PanelPadding * 2f, h = BackHeight;
+            string text = Loc.Get("ui.menu.back");
+            var root = Ui.Rect(panel, text, PanelPadding, y, w, h);
+            var b = NewButton(root, y, w, h, () => SetPlayOpen(false), out var face);
+            b.Tint(Ui.Sliced(root, "Hover", Ui.MenuButtonHover, 0f, 0f, w, h), Color.clear, Color.white);
+
+            var content = Ui.Rect(root, "Content", 0f, 0f, w, h);
+            var label = Ui.Text(content, text, Ui.TitleFont, BackFont, Color.white, 0f, 0f, w, h,
+                TextAlignmentOptions.MidlineLeft);
+            label.characterSpacing = 6f;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            float chevron = BackFont * 0.75f, gap = phone ? 10f : 14f;
+            float labelW = label.GetPreferredValues(text).x;
+            float x = (w - chevron - gap - labelW) * 0.5f;
+            var arrow = Ui.Rect(content, "Chevron", x, (h - chevron) * 0.5f, chevron, chevron);
+            Ui.Chevron(arrow, chevron * 0.55f, chevron * 0.5f, chevron * 0.4f, -1, Color.white);
+            label.rectTransform.anchoredPosition = new Vector2(x + chevron + gap, 0f);
+            label.rectTransform.sizeDelta = new Vector2(labelW + 4f, h);
+            b.Tint(content, Ui.InkText, Ui.Cream);
+
+            if (!phone)
+            {
+                float keyH = 22f;
+                var key = Ui.Rect(root, "Key", 0f, 0f, 0f, keyH);
+                var box = Ui.Sliced(key, "Box", Ui.Pill(Color.clear, Color.white, 3, 1f), 0f, 0f, 0f, keyH);
+                var keyText = Ui.Text(key, Loc.Get("ui.menu.esc"), Ui.TitleFont, 14f, Color.white, 0f, 0f, 0f, keyH,
+                    TextAlignmentOptions.Center);
+                keyText.characterSpacing = 10f;
+                float keyW = keyText.GetPreferredValues(keyText.text).x + 16f;
+                key.anchoredPosition = new Vector2(w - 20f - keyW, -(h - keyH) * 0.5f);
+                key.sizeDelta = box.rectTransform.sizeDelta = keyText.rectTransform.sizeDelta = new Vector2(keyW, keyH);
+                var soft = new Color(Ui.Ink.r, Ui.Ink.g, Ui.Ink.b, 0.7f);
+                b.Tint(key, soft, new Color(Ui.Cream.r, Ui.Cream.g, Ui.Cream.b, 0.7f));
+            }
+            Register(b, face);
         }
 
         static void Pose(MenuButton b)
         {
             float t = b.Lift;
-            b.Hover.color = new Color(1f, 1f, 1f, t);
-            b.Shadow.color = new Color(1f, 1f, 1f, ShadowAlpha * t);
-            b.Label.color = Color.Lerp(Ui.InkText, Ui.Cream, t);
-            foreach (var d in b.Diamonds) d.color = new Color(Ui.RubricLight.r, Ui.RubricLight.g, Ui.RubricLight.b, t);
-            if (b.Accents != null)
-                foreach (var a in b.Accents) a.color = Color.Lerp(Ui.Rubric, Ui.Cream, t);
+            foreach (var (graphic, from, to) in b.Tints) graphic.color = Color.Lerp(from, to, t);
             b.Root.anchoredPosition = new Vector2(b.Root.anchoredPosition.x, -b.Y + t);
         }
 
@@ -504,38 +678,6 @@ namespace ArcaneGambit.Game
                 arrow.anchoredPosition = new Vector2(arrowX + (on ? 3f : 0f), arrow.anchoredPosition.y);
             }
             if (intro) AddIntroRise(card, 1.4f, 0.5f);
-        }
-
-        void OpenCredits()
-        {
-            if (_credits != null) return;
-            _credits = Ui.Stretch(Ui.Rect(_root, "Credits", 0, 0, 0, 0));
-            var scrim = Ui.Stretch(Ui.Image(_credits, "Scrim", Ui.Solid, 0, 0, 0, 0, raycast: true).rectTransform);
-            scrim.GetComponent<Image>().color = ScrimColor;
-            var close = scrim.gameObject.AddComponent<Button>();
-            close.transition = Selectable.Transition.None;
-            close.onClick.AddListener(CloseCredits);
-
-            const float w = 760f, h = 404f;
-            var design = UiProfile.Design;
-            var panel = Ui.Modal(UiProfile.ModalStage(_credits, w, h), (design.x - w) * 0.5f, (design.y - h) * 0.5f, w, h);
-            var eyebrow = Ui.Label(panel, Loc.Get("ui.credits.eyebrow"), 0f, 44f, w, 26f, TextAlignmentOptions.Top);
-            eyebrow.fontSize = 18f;
-            eyebrow.characterSpacing = 20f;
-            Ui.Text(panel, Ui.Initial(Loc.Get("ui.credits.title"), 122), Ui.TitleFont, 52f, Ui.InkText, 0f, 76f, w, 72f,
-                TextAlignmentOptions.Top);
-            Ui.Text(panel, Loc.Get("ui.credits.type") + "\n\n" + Loc.Get("ui.credits.engine"), Ui.BodyFont, 21f,
-                Ui.InkText, 72f, 164f, w - 144f, 120f, TextAlignmentOptions.Top);
-            const float buttonWidth = 220f;
-            Ui.Button(panel, Loc.Get("ui.credits.back"), false, (w - buttonWidth) * 0.5f, h - 56f - 40f, buttonWidth, 56f,
-                CloseCredits, 22f);
-        }
-
-        void CloseCredits()
-        {
-            if (_credits == null) return;
-            Destroy(_credits.gameObject);
-            _credits = null;
         }
 
         static void Quit()

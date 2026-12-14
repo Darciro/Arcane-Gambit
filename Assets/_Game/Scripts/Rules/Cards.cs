@@ -328,4 +328,48 @@ namespace ArcaneGambit.Rules
             return IsReady(Total(counts));
         }
     }
+
+    /// <summary>Values are stored nowhere: network and settings use <see cref="SovereignCatalog.Key"/>.</summary>
+    public enum SovereignId { None, Conqueror, Guardian, Strategist, Arcane, Diplomat }
+
+    public enum SovereignStatus { Ready, Used, NoPower, NotYourTurn, WrongPhase, NoTarget, EmptyDeck, MoraleFull }
+
+    public static class SovereignCatalog
+    {
+        public static readonly SovereignId[] All =
+            { SovereignId.Conqueror, SovereignId.Guardian, SovereignId.Strategist, SovereignId.Arcane, SovereignId.Diplomat };
+
+        /// <summary>The expansion powers are implemented but not offered yet.</summary>
+        public static readonly SovereignId[] Selectable =
+            { SovereignId.Conqueror, SovereignId.Guardian, SovereignId.Strategist };
+
+        public static bool IsSelectable(SovereignId id) => System.Array.IndexOf(Selectable, id) >= 0;
+
+        /// <summary>The power asks for a target on the board before it resolves.</summary>
+        public static bool Targeted(SovereignId id) => id is SovereignId.Guardian or SovereignId.Arcane;
+
+        public static string Key(SovereignId id) => id switch
+        {
+            SovereignId.Conqueror => "conqueror",
+            SovereignId.Guardian => "guardian",
+            SovereignId.Strategist => "strategist",
+            SovereignId.Arcane => "arcane",
+            SovereignId.Diplomat => "diplomat",
+            _ => "none",
+        };
+
+        public static SovereignId Parse(string key) => key switch
+        {
+            "conqueror" => SovereignId.Conqueror,
+            "guardian" => SovereignId.Guardian,
+            "strategist" => SovereignId.Strategist,
+            "arcane" => SovereignId.Arcane,
+            "diplomat" => SovereignId.Diplomat,
+            _ => SovereignId.None,
+        };
+
+        // Its own generator, so the pick never shifts the match's shuffle.
+        public static SovereignId PickForAi(int seed) =>
+            Selectable[new System.Random(seed ^ 0x5A17E).Next(Selectable.Length)];
+    }
 }

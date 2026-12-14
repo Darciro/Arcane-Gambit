@@ -468,7 +468,7 @@ namespace ArcaneGambit.Game
         {
             var center = SquareCenter(square);
             var pivot = new Vector2(center.x / BoardSize, 1f + center.y / BoardSize);
-            var size = _board.rect.size;
+            var size = Vector2.Scale(_board.rect.size, _board.localScale);
             _board.anchoredPosition += Vector2.Scale(pivot - _board.pivot, size);
             _board.pivot = pivot;
         }

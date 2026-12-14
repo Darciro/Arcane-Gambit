@@ -281,3 +281,25 @@ Hipóteses iniciais (CD1 identidade, CD3 decisões e feedback, CD4 apropriação
 | 9 | `SovereignDef` ScriptableObject | proposto | Catálogo estático no motor; arte por nome |
 | 10 | Celular | escolha e partida desenhadas em 05; aviso do oponente e sala online não | Seguir 05 (§4.3.1); adaptar o que falta no mesmo estilo e documentar |
 | 11 | Confirmação no celular | a pílula “Encerrar turno” vira “Proteger d2” / “Dissipar h4” durante a mira | Manter, mas garantir que ela nunca encerre o turno enquanto a mira está aberta |
+
+## 9. Estado da implementação (11/12/2026)
+
+MVP implementado; Arcano e Diplomata implementados e testados, mas fora de `SovereignCatalog.Selectable`.
+
+| Parte | Onde |
+|---|---|
+| Regras | `Match.UseSovereign`, `SovereignState`, `GuardTargets`, `DispelMarkers`; `Player.Sovereign/SovereignUsed/SovereignMoves`; `ForesightBySovereign`; `LogKind.SovereignPower` + `LogEntry.Power` |
+| Catálogo | `SovereignCatalog` (Cards.cs): IDs estáveis ↔ enum, `Selectable`, `Targeted`, `PickForAi(seed)` com `Random` próprio |
+| Rede | `CommandKind.Sovereign` (fim do enum); fingerprint com ID/uso/saldo e escolha pendente; mensagem `ag.sovereign` com o ID em texto, fora da fila de comandos (`NetSession.OpponentSovereign`) |
+| IA | `Ai.ChoiceKind.Sovereign`; poder vale 0,45 enquanto guardado; Conquistador só depois do lance do turno; Guardião só em Infantaria ameaçada; Estrategista e Diplomata só depois da 2ª rodada (Diplomata só se o +2 pagar uma carta da mão) |
+| Tela | `GameManagerSovereign.cs`: escolha → revelação → Início de partida (a partida é recriada com a mesma seed depois das duas escolhas); selo nos painéis; botão “Poder do Soberano” acima de Encerrar turno (PC); confirmação e ficha; mira pelo tabuleiro (`Mode.Power`); aviso curto do poder do oponente |
+| Arte provisória | `Sovereign_{Id}_Portrait/Avatar/Ability`, `Icon_SealCrown`, `Badge_Protection` rasterizados dos símbolos da prancha 01 (`pt-*`, `ab-*`, `mk-prot`); Proteção agora usa `Badge_Protection`, Anteparo segue com `Badge_Shield` |
+| Testes | `Tests/SovereignTests.cs` + casos com Soberanos em `LockstepTests` |
+
+Adaptações e pendências:
+
+- No celular, a ficha e a confirmação abrem como janela central (o padrão de confirmação já usado no telefone), não como folha lateral; o selo fica à esquerda da Moral.
+- A Dissipação Arcana mira só marcadores no tabuleiro; condições ainda não têm alvo na tela (o motor aceita). Resolver antes de habilitar o Arcano.
+- O Início de partida não repete os dois Soberanos (a revelação logo antes já mostra).
+- O “+1 coroado” reaproveita o “+1” da faixa do turno, sem estilo próprio.
+- FX (`FxCueId`) e sons dos poderes não foram criados.

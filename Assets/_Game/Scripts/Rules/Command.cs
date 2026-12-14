@@ -2,7 +2,7 @@ using System.Collections.Generic;
 
 namespace ArcaneGambit.Rules
 {
-    public enum CommandKind : byte { Recruit, Move, Capture, PlayCard, EndTurn, React, Foresight }
+    public enum CommandKind : byte { Recruit, Move, Capture, PlayCard, EndTurn, React, Foresight, Sovereign }
 
     /// <summary>
     /// One player decision. Matches built from the same seed stay identical as long as they apply the same
@@ -12,7 +12,8 @@ namespace ArcaneGambit.Rules
     {
         public readonly CommandKind Kind;
         public readonly UnitType Unit;
-        /// <summary>The acting unit for Move and Capture; the chosen option for Foresight.</summary>
+        /// <summary>The acting unit for Move and Capture; the chosen option for Foresight; the marker kind, or -1,
+        /// for Sovereign.</summary>
         public readonly int Index;
         public readonly Coord To;
         /// <summary>Null on React means letting the capture through.</summary>
@@ -32,6 +33,11 @@ namespace ArcaneGambit.Rules
         public static Command EndTurn() => new Command(CommandKind.EndTurn);
         public static Command React(CardId? card) => new Command(CommandKind.React, card: card);
         public static Command Foresight(int option) => new Command(CommandKind.Foresight, index: option);
+
+        /// <summary>The Sovereign's power; its square, when it has one, is the only pick.</summary>
+        public static Command Sovereign(Coord? square = null, MarkerKind? marker = null, CardId? condition = null) =>
+            new Command(CommandKind.Sovereign, index: marker is MarkerKind kind ? (int)kind : -1, card: condition,
+                picks: square is Coord c ? new[] { c } : null);
 
         public static Command Play(CardId card, IReadOnlyList<Coord> picks)
         {
@@ -53,6 +59,9 @@ namespace ArcaneGambit.Rules
                 case CommandKind.EndTurn: return m.EndTurn();
                 case CommandKind.React: return m.React(Card);
                 case CommandKind.Foresight: return m.ChooseForesight(Index);
+                case CommandKind.Sovereign:
+                    return Picks.Length <= 1 && m.UseSovereign(Picks.Length == 1 ? Picks[0] : (Coord?)null,
+                        Index >= 0 ? (MarkerKind)Index : (MarkerKind?)null, Card);
                 default: return false;
             }
         }
@@ -81,6 +90,8 @@ namespace ArcaneGambit.Rules
                 Mix(m.Turn);
                 Mix((int)m.Phase);
                 Mix((int)m.Current);
+                Mix(m.ForesightBySovereign ? 1 : 0);
+                foreach (var card in m.ForesightOptions) Mix((int)card);
                 foreach (var u in m.Units)
                 {
                     Mix(u.Id);
@@ -94,6 +105,7 @@ namespace ArcaneGambit.Rules
                     var p = m.Get((Side)s);
                     Mix(p.Morale);
                     Mix((p.MoveMade ? 1 : 0) | (p.BannerUsed ? 2 : 0) | p.ExtraMoves << 2);
+                    Mix((int)p.Sovereign | (p.SovereignUsed ? 16 : 0) | p.SovereignMoves << 5);
                     Mix(p.Deck.Count);
                     foreach (var card in p.Hand) Mix((int)card);
                 }

@@ -133,7 +133,7 @@ namespace ArcaneGambit.Game
             s_generation++;
         }
 
-        static Color Hex(int rgb) =>
+        public static Color Hex(int rgb) =>
             new Color(((rgb >> 16) & 0xFF) / 255f, ((rgb >> 8) & 0xFF) / 255f, (rgb & 0xFF) / 255f, 1f);
 
         public static string ToHex(Color c) => "#" + ColorUtility.ToHtmlStringRGB(c);
@@ -807,10 +807,21 @@ namespace ArcaneGambit.Game
                 TextAlignmentOptions.Left);
             text.characterSpacing = 10f;
             text.textWrappingMode = TextWrappingModes.NoWrap;
-            float ruleStart = FaceLeft + text.GetPreferredValues(kind).x + 6f;
+            float ruleStart = FaceLeft + Mathf.Max(text.GetPreferredValues(kind).x, RenderedWidth(text)) + 6f;
             if (ruleEnd <= ruleStart) return;
             Line(face, ruleStart, top + 7.7f, ruleEnd - ruleStart, 1f, 0.7f);
             Line(face, ruleStart, top + 11.7f, ruleEnd - ruleStart, 0.6f, 0.45f);
+        }
+
+        // GetPreferredValues alone came up short on accented small caps ("Reação"), running the rules into the word.
+        static float RenderedWidth(TextMeshProUGUI text)
+        {
+            text.ForceMeshUpdate(true, true);
+            var info = text.textInfo;
+            float right = 0f;
+            for (int i = 0; i < info.characterCount; i++)
+                if (info.characterInfo[i].isVisible) right = Mathf.Max(right, info.characterInfo[i].topRight.x);
+            return right;
         }
 
         static void Body(RectTransform face, string text, float typeTop, float bottom)

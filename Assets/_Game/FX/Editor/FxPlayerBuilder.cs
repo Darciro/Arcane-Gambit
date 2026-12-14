@@ -989,6 +989,7 @@ namespace ArcaneGambit.FX.EditorTools
             scale.AnimateScaleTweenX = new MMTweenType(curve);
             scale.AnimateScaleDuration = duration;
             scale.DetermineScaleOnPlay = true;
+            scale.Timing.ConstantIntensity = true;
         }
 
         static void ScaleTo(MMF_Player p, string label, float to, float duration)

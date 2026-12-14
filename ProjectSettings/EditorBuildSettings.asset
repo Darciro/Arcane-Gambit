@@ -18,6 +18,9 @@ EditorBuildSettings:
     path: Assets/Scenes/Deck.unity
     guid: 234d3470072942fa87a50262d0a9f16b
   - enabled: 1
+    path: Assets/Scenes/HowToPlay.unity
+    guid: 5e6b8453519f403f905b9a31f672647f
+  - enabled: 1
     path: Assets/Scenes/Playground.unity
     guid: 02cb47824dab4ea7a54f305e05bff3af
   m_configObjects:
