@@ -87,9 +87,7 @@ namespace ArcaneGambit.Game
                     RunFx(PlayedCardAsync(e, delay, destroyCancellationToken));
                     delay += DrawStagger;
                 }
-                // The turn is announced first: cards drawn under the banner stay hidden until it leaves.
-                if (_turnBanner != null) _heldDraws += _drawn;
-                else PlayDraws(_drawn);
+                PlayDraws(_drawn);
                 if (_moraleGain > 0) PlayMoraleGain(_moraleGain);
             }
             _playedCards.Clear();
@@ -99,6 +97,15 @@ namespace ArcaneGambit.Game
             var p = _match.Get(_human);
             _shownDeck = p.Deck.Count;
             _shownDiscard = p.Discard.Count;
+        }
+
+        // Before Refresh, so the hand is rebuilt with the cards drawn under the turn banner already hidden: they stay out
+        // of sight until the banner leaves and then fly in from the deck.
+        void HoldDraws()
+        {
+            if (FxDirector == null || _turnBanner == null) return;
+            _heldDraws += _drawn;
+            _drawn = 0;
         }
 
         void PlayDraws(int count)

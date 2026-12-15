@@ -831,6 +831,7 @@ namespace ArcaneGambit.Game
             }
             SyncPieces();
             ProcessLog();
+            HoldDraws();
             ReleaseUnpresented();
             Refresh();
             FlushCardFx();
